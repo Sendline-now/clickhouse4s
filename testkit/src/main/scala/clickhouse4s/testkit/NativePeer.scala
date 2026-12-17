@@ -122,12 +122,14 @@ final class NativePeer(val socket: Socket):
     value.foreach(out.long)
     flush()
 
-  def describe(): Unit =
+  def describe(): Unit = describe("n", "Int64")
+
+  def describe(name: String, tpe: String): Unit =
     request()
     out.unsigned(1)
     out.string("")
     Block.header(out, 3, 1)
-    List("name" -> "n", "type" -> "Int64", "default_type" -> "").foreach { (key, value) =>
+    List("name" -> name, "type" -> tpe, "default_type" -> "").foreach { (key, value) =>
       out.string(key)
       out.string("String")
       out.byte(0)

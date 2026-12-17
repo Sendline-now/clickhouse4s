@@ -17,6 +17,7 @@ import clickhouse4s.testkit.NativePeer
 import clickhouse4s.codec.native.Block
 
 private final case class NumberRow(n: Long) derives RowEncoder
+private final case class LabelRow(label: String) derives RowEncoder
 
 final class ProtocolSpec extends AnyWordSpec, Matchers:
   private def peer(revision: Int)(server: NativePeer => Unit)(client: Session => org.scalatest.Assertion): org.scalatest.Assertion =
@@ -302,7 +303,6 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
       }
     }
 
-
     "report an unknown outcome when the server cannot tell whether an insert was written" in {
       peer(54460) { remote =>
         remote.describe()
@@ -320,6 +320,38 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
       }
     }
 
+    "encode with the live insert sample when a cached schema is stale but the model still fits it" in {
+      def upload(remote: NativePeer, tpe: String): DataType =
+        remote.request()
+        remote.data("label", tpe, None)
+        remote.in.unsigned() shouldBe 2L
+        remote.in.string() shouldBe ""
+        val block = Block.read(remote.in)
+        block.rows shouldBe 1
+        remote.endData()
+        remote.end()
+        block.fields.head.dataType
+
+      val changed = DataType.parse("Enum8('a' = 1, 'b' = 2)")
+      NativePeer.serve { remote =>
+        remote.describe("label", "String")
+        upload(remote, "String") shouldBe DataType.String
+        remote.ping()
+        upload(remote, "Enum8('a' = 1, 'b' = 2)") shouldBe changed
+        remote.ping()
+        upload(remote, "Enum8('a' = 1, 'b' = 2)") shouldBe changed
+        ()
+      } { port =>
+        val settings = NativeSettings("127.0.0.1", port, tls = false, poolSize = 1, schemaCache = Some(SchemaCache()))
+        Using.resource(Native(settings).open()) { pool =>
+          val table   = Table[LabelRow]("labels")
+          def write() = Using.resource(pool.session())(_.insert(table, Vector(LabelRow("a"))))
+          write().submittedRows shouldBe 1
+          write().submittedRows shouldBe 1
+          write().submittedRows shouldBe 1
+        }
+      }
+    }
 
     "reuse a synchronized channel before opening a second one" in {
       Using.resource(new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { listener =>
