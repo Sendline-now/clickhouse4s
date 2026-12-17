@@ -142,6 +142,18 @@ private final class NativeSession(pool: NativePool) extends Session:
     pool.schemas.foreach(_.update(table, fields))
     fields
 
+  private def encode[A](table: Table[A], rows: Vector[A], fields: Vector[Field], maxBytes: Int): BinaryOutput =
+    val data = new BinaryOutput(settings.limits.maxBytes.min(maxBytes), maxBytes < Int.MaxValue)
+    data.unsigned(2)
+    data.string("")
+    if settings.compression == Compression.Off then Block.write(data, fields, table.encoder, rows, settings.limits)
+    else
+      val raw = new BinaryOutput(settings.limits.maxBytes.min(maxBytes), maxBytes < Int.MaxValue)
+      Block.write(raw, fields, table.encoder, rows, settings.limits)
+      Frames.write(data, raw, settings.compression)
+    Packets.endData(data, settings.compression)
+    data
+
   def insert[A](table: Table[A], rows: Vector[A], inputOptions: InsertOptions, prepared: Option[Vector[Field]], maxBytes: Int): InsertResult =
     val options = inputOptions.copy(query = inputOptions.query.withDefaults(settings.defaults))
     val id      = options.query.queryId.getOrElse(UUID.randomUUID())
@@ -154,15 +166,7 @@ private final class NativeSession(pool: NativePool) extends Session:
       val known         = prepared.orElse(pool.schemas.flatMap(_.get(table)))
       val described     = if known.isEmpty then Some(describe(table, options.query)) else None
       val fields        = known.getOrElse(described.get._2)
-      val data          = new BinaryOutput(settings.limits.maxBytes.min(maxBytes), maxBytes < Int.MaxValue)
-      data.unsigned(2)
-      data.string("")
-      if settings.compression == Compression.Off then Block.write(data, fields, table.encoder, rows, settings.limits)
-      else
-        val raw = new BinaryOutput(settings.limits.maxBytes.min(maxBytes), maxBytes < Int.MaxValue)
-        Block.write(raw, fields, table.encoder, rows, settings.limits)
-        Frames.write(data, raw, settings.compression)
-      Packets.endData(data, settings.compression)
+      val encoded       = encode(table, rows, fields, maxBytes)
       val request       = Packets.query(id, settings.user, sql, writeSettings, settings.compression, options.query.trace)
       val socket        = described match
         case Some((existing, _)) => existing
@@ -173,8 +177,10 @@ private final class NativeSession(pool: NativePool) extends Session:
       current = Some(socket)
       socket.send(request)
       val sample        = Packets.next(socket, id).getOrElse(throw ProtocolError("Expected insert sample"))
-      if sample.rows != 0 || sample.fields != fields then throw CodecError("Insert sample differs from DESCRIBE")
-      if described.isDefined then pool.schemas.foreach(_.update(table, fields))
+      val changed       = sample.fields != fields
+      if sample.rows != 0 || changed && (described.isDefined || !table.accepts(sample.fields)) then throw CodecError("Insert sample differs from DESCRIBE")
+      val data          = if changed then encode(table, rows, sample.fields, maxBytes) else encoded
+      if described.isDefined || changed then pool.schemas.foreach(_.update(table, sample.fields))
       socket.checkDeadline()
       sent = true
       socket.send(data)

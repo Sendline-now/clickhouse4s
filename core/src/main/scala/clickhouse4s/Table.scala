@@ -25,6 +25,9 @@ final class Table[A] private (val name: QualifiedName, val encoder: RowEncoder[A
     require(fields.nonEmpty && fields.distinctBy(_.name).length == fields.length, "Expected unique insert fields")
     name.quoted + fields.iterator.map(f => Identifier.of(f.name).quoted).mkString(" (", ", ", ")")
 
+  private[clickhouse4s] def accepts(layout: Vector[Field]): Boolean =
+    layout.length == fields.length && layout.indices.forall(i => layout(i).name == fields(i).name && layout(i).dataType.accepts(fields(i).dataType))
+
 object Table:
   def apply[A](name: String)(using encoder: RowEncoder[A]): Table[A]                   = new Table(QualifiedName.of(name), encoder, FieldNaming.exact)
   def apply[A](database: String, name: String)(using encoder: RowEncoder[A]): Table[A] = new Table(QualifiedName.of(database, name), encoder, FieldNaming.exact)
