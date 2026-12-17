@@ -54,6 +54,7 @@ private final case class Action(status: Status, at: Instant) derives RowCodec
 private final case class Grouped(k: Int, n: UInt64) derives RowDecoder
 private final case class BinaryValue(value: Bytes) derives RowEncoder
 private final case class EnumValue(value: String) derives RowCodec
+private final case class Spans(trace: String, queries: UInt64) derives RowDecoder
 private final case class Details(pair: (Int, String), items: Vector[(Int, String)], elapsed: java.time.Duration, precise: java.time.Duration, doc: Json) derives RowCodec
 
 private final case class Extended(
@@ -641,6 +642,72 @@ final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
         ClickHouseClientResource.fromBackend[IO](backend).use { client =>
           client.query[Int](sql"SELECT toInt32(42)").one.map(_ shouldBe 42)
         }
+      }
+      "serve a burst longer than the probe timeout on two single-connection nodes" in {
+        val node    = endpoints(line).copy(poolSize = 1)
+        val backend = Backend.cluster(Native(node), Native(node))
+        ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+          IO.parSequenceN(10)(List.fill(10)(client.query[UInt8](sql"SELECT sleep(2)").one)).map(_ shouldBe List.fill(10)(UInt8(0)))
+        }
+      }
+      "join server spans to the caller's trace over Native and HTTP" in {
+        val traceId = UUID.randomUUID().toString.replace("-", "")
+        val trace   = TraceContext(traceId, "0123456789abcdef")
+        val ids     = List(UUID.randomUUID(), UUID.randomUUID())
+        val keys    = ids.map(_.toString).toVector
+
+        def traced(backend: Backend, id: UUID): IO[Int] = ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+          client.query[Int](sql"SELECT toInt32(1)").withOptions(QueryOptions(queryId = Some(id), trace = Some(trace))).one
+        }
+
+        for
+          _     <- traced(Native(endpoints(line)), ids.head)
+          _     <- traced(Http(httpEndpoints(line), Apache.owned()), ids(1))
+          found <- resource.use { client =>
+                     client.execute(sql"SYSTEM FLUSH LOGS") *>
+                       client
+                         .query[Spans](
+                           sql"""SELECT replaceAll(toString(trace_id), '-', '') AS trace, uniqExact(attribute['clickhouse.query_id']) AS queries
+                            FROM system.opentelemetry_span_log WHERE has($keys, attribute['clickhouse.query_id']) GROUP BY trace_id"""
+                         )
+                         .all
+                   }
+        yield found shouldBe List(Spans(traceId, UInt64(2)))
+      }
+      "keep writing after compatible ALTERs, from a cache, a sample and a buffer" in {
+        def altered(backend: Backend): IO[org.scalatest.Assertion] = ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+          val table = Table[EnumValue]("labels_" + UUID.randomUUID().toString.replace("-", ""))
+          val write = client.insertInto(table)
+          val count = {
+            given ValueCodec[Long] = ValueCodec.uint64AsLong
+            client.query[Long](sql"SELECT count() FROM $table").one
+          }
+
+          def sent(buffer: BufferedInsert[IO, EnumValue]): IO[Unit] =
+            buffer.stats.flatMap(stats => if stats.acknowledged > 0 then IO.unit else IO.sleep(20.millis) *> sent(buffer))
+
+          for
+            _      <- client.execute(sql"CREATE TABLE $table (value Enum8('a' = 1)) ENGINE=MergeTree ORDER BY tuple()")
+            _      <- write.values(Vector(EnumValue("a")))
+            buffer <- write.buffered(BufferConfig(batch = BatchSize(1), flushInterval = 50.millis))
+            _      <- buffer.offer(EnumValue("a"))
+            _      <- sent(buffer).timeout(10.seconds)
+            _      <- client.execute(sql"ALTER TABLE $table MODIFY COLUMN value Enum8('a' = 1, 'b' = 2)")
+            _      <- write.values(Vector(EnumValue("a")))
+            _      <- client.execute(sql"ALTER TABLE $table MODIFY COLUMN value Enum8('a' = 1, 'b' = 2, 'c' = 3)")
+            _      <- write.values(Vector(EnumValue("c")))
+            _      <- buffer.offer(EnumValue("c"))
+            stats  <- buffer.close
+            total  <- count
+            _      <- client.execute(sql"DROP TABLE $table")
+          yield
+            stats.acknowledged shouldBe 2
+            stats.failed shouldBe 0
+            total shouldBe 5L
+        }
+
+        val cached = endpoints(line).copy(poolSize = 2, schemaCache = Some(clickhouse4s.backend.native.SchemaCache()))
+        altered(Native(cached)) *> altered(Http(httpEndpoints(line), Apache.owned()))
       }
       "round-trip aggregation states via Native and HTTP" in {
         def states(backend: Backend) = ClickHouseClientResource.fromBackend[IO](backend).use { client =>
