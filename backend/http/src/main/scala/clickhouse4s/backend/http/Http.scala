@@ -304,7 +304,7 @@ private final class HttpSession(pool: HttpPool) extends Session:
       release()
       InsertResult(Some(id), rows.length.toLong)
     catch
-      case e: ServerError => throw InsertFailure(id, if sent then WriteOutcome.ServerFailed else WriteOutcome.NotSent, e)
+      case e: ServerError => throw InsertFailure(id, if sent then e.afterDispatch else WriteOutcome.NotSent, e)
       case NonFatal(e)    => throw InsertFailure(id, if sent then WriteOutcome.Unknown else WriteOutcome.NotSent, e)
   end insert
 

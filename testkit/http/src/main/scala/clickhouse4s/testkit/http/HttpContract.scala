@@ -57,10 +57,15 @@ object HttpContract:
               val data = message.getBytes(UTF_8)
               exchange.sendResponseHeaders(500, data.length.toLong)
               exchange.getResponseBody.write(data)
-            case 5     => exchange.sendResponseHeaders(502, -1)
-            case 6     => ()
-            case 7 | 8 =>
-              val data = ("host\t0\n" + (if requests.get() == 8 then envelope else "")).getBytes(UTF_8)
+            case 5     =>
+              exchange.getResponseHeaders.add("X-ClickHouse-Exception-Code", "319")
+              val data = "Code: 319. DB::Exception: Unknown status of the insert\n".getBytes(UTF_8)
+              exchange.sendResponseHeaders(500, data.length.toLong)
+              exchange.getResponseBody.write(data)
+            case 6     => exchange.sendResponseHeaders(502, -1)
+            case 7     => ()
+            case 8 | 9 =>
+              val data = ("host\t0\n" + (if requests.get() == 9 then envelope else "")).getBytes(UTF_8)
               exchange.getResponseHeaders.add("X-ClickHouse-Exception-Tag", tag)
               exchange.sendResponseHeaders(200, data.length.toLong)
               exchange.getResponseBody.write(data)
@@ -84,12 +89,15 @@ object HttpContract:
 
         require(write().submittedRows == 1)
         check(WriteOutcome.ServerFailed)
+        val unknown   = scala.util.Try(write()).failed.get.asInstanceOf[InsertFailure]
+        require(unknown.outcome == WriteOutcome.Unknown, s"Expected an unknown outcome for error 319, received ${unknown.outcome}")
+        require(unknown.underlying.asInstanceOf[ServerError].code == 319)
         check(WriteOutcome.Unknown)
         check(WriteOutcome.Unknown)
         def command() = Using.resource(pool.session())(_.execute(sql"CHECK TABLE samples".render))
         val _         = command()
         require(scala.util.Try(command()).failed.get.asInstanceOf[ServerError].code == 252)
-        require(requests.get() == 8)
+        require(requests.get() == 9)
         server.stop(0)
         check(WriteOutcome.NotSent)
       }

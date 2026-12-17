@@ -184,7 +184,7 @@ private final class NativeSession(pool: NativePool) extends Session:
     catch
       case e: ServerError =>
         pool.schemas.foreach(_.forget(table))
-        throw InsertFailure(id, if sent then WriteOutcome.ServerFailed else WriteOutcome.NotSent, e)
+        throw InsertFailure(id, if sent then e.afterDispatch else WriteOutcome.NotSent, e)
       case NonFatal(e)    =>
         pool.schemas.foreach(_.forget(table))
         throw InsertFailure(id, if sent then WriteOutcome.Unknown else WriteOutcome.NotSent, e)
