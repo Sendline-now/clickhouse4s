@@ -11,6 +11,7 @@ object LoggingObserver:
         case Completion.Failed | Completion.WriteFailed(_) => Level.Warn
         case _                                             => Level.Debug
       if logger.enabled(level) then
+        val error   = event.errorCode.fold("")(code => s" errorCode=$code") + event.errorType.fold("")(kind => s" errorType=$kind")
         val message =
-          s"ClickHouse ${event.operation} ${event.completion} queryId=${event.queryId.fold("-")(_.toString)} rows=${event.rows} elapsedNanos=${event.elapsedNanos} errorCode=${event.errorCode.getOrElse(0)}"
+          s"ClickHouse ${event.operation} ${event.completion} queryId=${event.queryId.fold("-")(_.toString)} rows=${event.rows} elapsedNanos=${event.elapsedNanos}$error"
         submit(logger.emit(level, message, None, Seq.empty)(using Position.unknown))

@@ -15,8 +15,16 @@ final class LoggingObserverSpec extends AnyWordSpec, Matchers:
       val logger   = RecordingLogging[Try](Level.Warn)
       val observer = LoggingObserver(logger)(_.get)
       observer.record(Observation(Operation.Query, None, Completion.Success, 1, 10))
-      observer.record(Observation(Operation.Query, None, Completion.Failed, 0, 10, errorCode = Some(60)))
+      observer.record(Observation(Operation.Query, None, Completion.Failed, 0, 10, errorCode = Some(60), errorType = Some("ServerError")))
       logger.recorded.map(_.level) shouldBe Vector(Level.Warn)
-      logger.recorded.head.message should include("errorCode=60")
+      logger.recorded.head.message should include("errorCode=60 errorType=ServerError")
+    }
+
+    "name the error class of a failure without a server code and never print a zero code" in {
+      val logger   = RecordingLogging[Try](Level.Warn)
+      val observer = LoggingObserver(logger)(_.get)
+      observer.record(Observation(Operation.Insert, None, Completion.Failed, 0, 10, errorType = Some("TimeoutException")))
+      logger.recorded.head.message should include("errorType=TimeoutException")
+      logger.recorded.head.message should not include "errorCode"
     }
   }

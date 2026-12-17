@@ -32,10 +32,11 @@ final case class Observation(
     rows: Long,
     elapsedNanos: Long,
     errorCode: Option[Int] = None,
+    errorType: Option[String] = None,
     stats: SessionStats = SessionStats()
 ):
   def this(operation: Operation, queryId: Option[UUID], completion: Completion, rows: Long, elapsedNanos: Long) =
-    this(operation, queryId, completion, rows, elapsedNanos, None, SessionStats())
+    this(operation, queryId, completion, rows, elapsedNanos, None, None, SessionStats())
   @scala.annotation.targetName("copy")
   @scala.annotation.publicInBinary
   private[clickhouse4s] def legacyCopy(operation: Operation, queryId: Option[UUID], completion: Completion, rows: Long, elapsedNanos: Long): Observation =
@@ -75,7 +76,8 @@ private final class ObservedSession(session: Session, observer: Observer) extend
     then
       pending = false
       val code = error.collect { case e: ServerError => e.code }
-      try observer.record(Observation(operation, id, status, rows, System.nanoTime() - started, code, stats))
+      val kind = error.map(_.getClass.getSimpleName)
+      try observer.record(Observation(operation, id, status, rows, System.nanoTime() - started, code, kind, stats))
       catch case NonFatal(_) => ()
 
   private def attempt[A](f: => A): A =
