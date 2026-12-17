@@ -53,7 +53,7 @@ private final class HttpPool(val settings: HttpSettings, val transport: HttpTran
     new HttpSession(this)
 
   def acquire(deadline: Deadline): Unit =
-    if !leases.tryAcquire(deadline.timeLeft.toNanos, TimeUnit.NANOSECONDS) then throw TimeoutException("HTTP pool timeout")
+    if !leases.tryAcquire(deadline.timeLeft.toNanos, TimeUnit.NANOSECONDS) then throw PoolTimeout("HTTP pool timeout")
 
   def inUse: Int       = settings.maxConcurrent - leases.availablePermits()
   def giveBack(): Unit = leases.release()

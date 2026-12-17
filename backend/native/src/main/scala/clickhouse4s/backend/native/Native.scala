@@ -2,7 +2,6 @@ package clickhouse4s.backend.native
 
 import java.util.concurrent.TimeUnit
 import java.security.cert.X509Certificate
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.locks.ReentrantLock
 
 import scala.concurrent.duration.*
@@ -12,7 +11,7 @@ import io.netty.handler.ssl.{SslContext, SslContextBuilder}
 import io.netty.channel.MultiThreadIoEventLoopGroup
 
 import clickhouse4s.codec.native.BlockLimits
-import clickhouse4s.{Backend, ConnectionPool, QueryOptions, Secret, Session}
+import clickhouse4s.{Backend, ConnectionPool, PoolTimeout, QueryOptions, Secret, Session}
 
 enum Compression:
   case Off, Lz4, Zstd
@@ -188,7 +187,7 @@ private final class NativePool(val settings: NativeSettings) extends ConnectionP
     try
       while free == 0 && !closed do
         if !available.await(deadline.timeLeft.toNanos, TimeUnit.NANOSECONDS)
-        then throw TimeoutException("Native pool timeout")
+        then throw PoolTimeout("Native pool timeout")
       ensureOpen()
       free -= 1
       slots(free).inUse = slots.length - free
