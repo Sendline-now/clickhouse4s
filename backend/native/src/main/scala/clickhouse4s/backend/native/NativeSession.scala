@@ -164,9 +164,13 @@ private final class NativeSession(pool: NativePool) extends Session:
       require(rows.length <= settings.limits.maxRows, "Batch too large")
       val sql           = new Statement(s"INSERT INTO ${table.target} VALUES", Vector.empty)
       val known         = prepared.orElse(pool.schemas.flatMap(_.get(table)))
-      val described     = if known.isEmpty then Some(describe(table, options.query)) else None
-      val fields        = known.getOrElse(described.get._2)
-      val encoded       = encode(table, rows, fields, maxBytes)
+      val early         = known.flatMap { layout =>
+        try Some(layout -> encode(table, rows, layout, maxBytes))
+        catch case _: CodecError if prepared.isEmpty => None
+      }
+      val described     = if early.isEmpty then Some(describe(table, options.query)) else None
+      val fields        = early.fold(described.get._2)(_._1)
+      val encoded       = early.fold(encode(table, rows, fields, maxBytes))(_._2)
       val request       = Packets.query(id, settings.user, sql, writeSettings, settings.compression, options.query.trace)
       val socket        = described match
         case Some((existing, _)) => existing
