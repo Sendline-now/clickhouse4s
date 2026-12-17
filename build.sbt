@@ -133,7 +133,7 @@ lazy val httpFs2 = project
   .settings(commonSettings)
   .settings(
     name := "clickhouse4s-http-fs2",
-    libraryDependencies += Dependencies.Cats.fs2Io,
+    libraryDependencies ++= Seq(Dependencies.Cats.fs2Io, Dependencies.Cats.catsEffectTesting),
   )
   .dependsOn(http)
 
