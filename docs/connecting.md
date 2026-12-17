@@ -66,10 +66,23 @@ val cluster = Backend.cluster(
 ```
 
 Pass `cluster` to the same client factory. Each node owns a separate pool. Selection starts at
-successive nodes in round-robin order and probes before dispatch. An I/O failure or timeout during
-the probe tries the next node once. An explicit query timeout includes selection. Without it, allow
-one probe timeout per node in addition to the chosen backend's request budget. The operation itself
-runs on one node. Use equivalent replicas with matching schemas and deduplication behaviour.
+successive nodes in round-robin order.
+
+* A node that answered within the check interval (`withCheckInterval`, 5 seconds by default) is used
+  without a probe. Any successful operation counts as an answer.
+* Otherwise the client pings it first, within the probe timeout (1 second by default).
+* A ping that fails with an I/O error or a timeout marks the node down, and the next node is tried.
+  A down node is skipped and pinged in the background once per check interval until it answers.
+  When every node is down, the client still tries them in order.
+* A full pool is not a failure. If the ping cannot get a connection within the probe timeout, the
+  operation still goes to that node and waits for a connection within its own budget.
+* An operation that fails with an I/O error or a timeout does not move to another node. The next
+  operation pings that node first.
+* `pingOrRaise()` always pings. It succeeds on the first node that answers.
+
+An explicit query timeout includes selection. Without it, allow one probe timeout per node in
+addition to the chosen backend's request budget. The operation itself runs on one node. Use
+equivalent replicas with matching schemas and deduplication behaviour.
 
 ## Health and reuse
 

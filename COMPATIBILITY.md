@@ -50,7 +50,8 @@ the type mappings and [Roadmap](ROADMAP.md) for unsupported features.
 
 ## Migrating from 0.1.0 to 0.2.0
 
-These changes are unreleased. Upgrade all clickhouse4s modules together.
+Upgrade all clickhouse4s modules together. `mimaReportBinaryIssues` passes against 0.1.0 for every module
+that 0.1.0 published. The breaks below are in source, product shape and behaviour.
 
 * Existing constructor, `apply` and `copy` signatures remain available for `NativeSettings`,
   `HttpSettings`, `QueryOptions` and `Observation`. Their product arities changed. Replace positional
@@ -58,6 +59,11 @@ These changes are unreleased. Upgrade all clickhouse4s modules together.
   Recompile code that relies on product shape or derived serializers.
 * Exhaustive matches on `Compression` and `DataType` need cases for `Zstd` and `AggregateFunction`.
   The optional integration artifacts have no 0.1.0 baseline.
+* Error 319 (`UNKNOWN_STATUS_OF_INSERT`) after dispatch is now `WriteOutcome.Unknown`, not
+  `ServerFailed`. Code that retries only `ServerFailed` will no longer retry it. Reconcile such a
+  batch before writing it again.
+* `Observation` has a new `errorType` field. Code that builds an `Observation` by position must name
+  its arguments.
 * Use `ServerError.code` instead of parsing exception strings. Parameter overflow now raises
   `IllegalArgumentException` on either transport. `execute` consumes status rows, so use `query` to
   inspect per-host outcomes. Silent commands and insert acknowledgements use `requestTimeout`.
@@ -66,4 +72,6 @@ These changes are unreleased. Upgrade all clickhouse4s modules together.
 
 ## Release history
 
+* `0.2.0` adds multiple hosts, buffered inserts, schema caching, compression, trace context and the
+  logging4s, metrics4s and OpenTelemetry modules. See the [changelog](CHANGELOG.md#020).
 * `0.1.0` is the first release.

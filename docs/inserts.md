@@ -71,12 +71,24 @@ yield first.submittedRows + second.submittedRows
 ```
 
 Keep the writer inside its client scope. Prepare again after DDL. Native checks the live insert sample
-before sending each batch. HTTP sends column names and types with the payload.
+before sending each batch. If the sample differs and the model still fits its types, Native encodes
+the batch again with the sample layout. HTTP sends column names and types with the payload.
 
 Native can cache `DESCRIBE` for direct writes. Set `schemaCache = Some(SchemaCache(capacity = 256, ttl = 1.minute))`
-in `NativeSettings` and reuse the same `Table` instance. The cache belongs to one pool and defaults
-to off. A sample mismatch fails with `NotSent` and evicts the entry. A sample covers the selected
-columns only. After DDL, prepare again to recheck omitted columns.
+in `NativeSettings`. The cache belongs to one pool and defaults to off. Entries are keyed by the
+`Table` instance, not by the table name, so create one `Table` value per table and reuse it. When the
+cache is full, the entry added first is removed, even if it was used a moment ago.
+
+After DDL a cached layout can be stale. Nothing has been sent yet when the client notices, so it
+recovers on its own:
+
+* If a row does not encode with the cached layout, for example a new enum value, the client reads
+  `DESCRIBE` again and encodes the batch again.
+* If the insert sample differs from the cached layout and the model still fits the sample types, the
+  client encodes the batch with the sample layout and updates the cache.
+* Otherwise the write fails with `NotSent` and the entry is removed.
+
+A sample covers the selected columns only. After DDL, prepare again to recheck omitted columns.
 
 ## Buffer events
 
@@ -99,14 +111,24 @@ val writer = Resource.make(client.insertInto(views).buffered(config))(_.close.vo
 val accepted: IO[Boolean] = writer.use(_.offer(View("/docs", UInt64(42))))
 ```
 
-An offer returns `true` when queued. It never waits for space. A full or closed queue rejects the new
-row with `false`. One worker per buffer sends batches by size or age, splitting oversized unsent
-batches. Memory includes queued row references, one active batch and encoding buffers. Keep rows
-immutable. A process crash loses pending rows.
+An offer returns `true` when queued. It never waits for space and runs without moving to the blocking
+thread pool. A full or closed queue rejects the new row with `false`. One worker per buffer sends
+batches by size or age, splitting oversized unsent batches. A batch holds at most `batch.maxRows`
+rows and at most `capacity` rows, so a buffer whose capacity is below the batch size sends as soon
+as the queue is full. Memory includes queued row references, one active batch and encoding buffers.
+Keep rows immutable. A process crash loses pending rows.
+
+A row the codec rejects fails alone. The worker splits the batch until only the rejected rows are
+left, sends the others, and counts each rejected row in `failed` with its own `onLoss` call. If the
+cached layout stops encoding after DDL, the worker reads `DESCRIBE` once more and retries before it
+splits.
 
 `stats` and the idempotent `close` return `BufferStats`. Client shutdown also drains open buffers.
-When the deadline expires, queued rows fail locally and the worker is interrupted. An outstanding
-attempt can still commit.
+Closing ends a pending retry pause. The worker tries that batch at once, then sends the rest of the
+queue. While the shutdown timeout lasts, its remaining retries run without pauses. When the timeout expires, queued rows
+fail locally and the worker is interrupted. An outstanding attempt can still commit. If the worker
+thread dies of a fatal error, its queued and active rows are counted as `failed` or `unknown`,
+`onLoss` reports them, and later offers are rejected as closed.
 
 | Counter | Rows |
 | --- | --- |
