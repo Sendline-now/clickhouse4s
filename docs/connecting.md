@@ -62,7 +62,7 @@ import scala.concurrent.duration.*
 val cluster = Backend.cluster(
   Native(settings),
   Native(settings.copy(host = "db2.example.org"))
-).withProbeTimeout(1.second)
+).withProbeTimeout(1.second).withCheckInterval(5.seconds)
 ```
 
 Pass `cluster` to the same client factory. Each node owns a separate pool. Selection starts at
