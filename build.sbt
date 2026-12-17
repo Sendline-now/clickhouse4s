@@ -262,7 +262,7 @@ lazy val metrics4s = project
   .settings(
     name                  := "clickhouse4s-metrics4s",
     mimaPreviousArtifacts := Set.empty,
-    libraryDependencies += Dependencies.metrics4s,
+    libraryDependencies ++= Dependencies.metrics4s +: Dependencies.Metrics4s.all,
   )
   .dependsOn(core)
 

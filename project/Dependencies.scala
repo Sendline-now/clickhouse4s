@@ -67,6 +67,13 @@ object Dependencies {
   val metrics4s     = "now.sendline"    %% "metrics4s-core"    % Versions.metrics4s
   val opentelemetry = "io.opentelemetry" % "opentelemetry-api" % Versions.opentelemetry
 
+  object Metrics4s {
+    val testkit = "now.sendline" %% "metrics4s-testkit" % Versions.metrics4s % Test
+    val cats    = "now.sendline" %% "metrics4s-cats"    % Versions.metrics4s % Test
+
+    val all: Seq[ModuleID] = Seq(testkit, cats)
+  }
+
   object Native {
     val lz4            = "at.yawk.lz4"     % "lz4-java"        % Versions.lz4
     val clickhouseData = ("com.clickhouse" % "clickhouse-data" % Versions.clickhouseJava)
