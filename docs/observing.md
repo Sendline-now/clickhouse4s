@@ -24,6 +24,8 @@ and individual insert attempts. Local size splits can produce `WriteFailed(NotSe
 inserts for acknowledged totals.
 
 `errorCode` carries the numeric ClickHouse error, including errors wrapped in `InsertFailure`.
+`errorType` carries the simple class name of any failure, such as `ServerError`, `TimeoutException`
+or `CodecError`, again unwrapped from `InsertFailure`. It never includes the message.
 `stats` includes `poolWaitNanos`, `inUse` and `capacity` at acquisition. On a cluster, wait time
 includes probes. `readRows`, `readBytes`, `writtenRows` and `writtenBytes` come from Native progress
 packets or the HTTP `X-ClickHouse-Summary` header. These are server counters. A streaming HTTP
@@ -45,20 +47,49 @@ Use `OpenTelemetry.fromSpan(span.getSpanContext)` with an explicit parent.
 
 ## logging4s and metrics4s
 
-The optional `clickhouse4s-logging4s` and `clickhouse4s-metrics4s` modules wrap existing loggers and
-registered instruments. Supply a counter in `Long` and two histograms in `FiniteDuration` with
-the same label type. In this example the label is the operation name.
+The optional `clickhouse4s-logging4s` module wraps an existing logger. It logs failures at Warn and
+other events at Debug, with `errorCode` and `errorType` when the event has them.
 
 ```scala
 import clickhouse4s.integrations.logging4s.LoggingObserver
-import clickhouse4s.integrations.metrics4s.MetricsObserver
 
 val logged = backend.observed(LoggingObserver(log)(dispatcher.unsafeRunAndForget(_)))
-val traced = logged.observed(MetricsObserver(requests, duration, poolWait)(_.operation.toString))
 ```
 
-`LoggingObserver` logs failures at Warn and other events at Debug. `MetricsObserver` uses synchronous
-instrument updates. To combine application-specific effects, implement the callback directly.
+The optional `clickhouse4s-metrics4s` module has ready metric definitions in `ClickHouseMetrics`:
+
+| Definition | Metric | Labels |
+| --- | --- | --- |
+| `operations` | `clickhouse_operations_total` | `operation`, `outcome` |
+| `duration` | `clickhouse_operation_seconds` | `operation` |
+| `poolWait` | `clickhouse_pool_wait_seconds` | `operation` |
+| `bufferRows` | `clickhouse_buffer_rows_total` | `buffer`, `outcome` (`acknowledged`, `dropped`, `failed`, `unknown`) |
+| `bufferPending` | `clickhouse_buffer_pending_rows` | `buffer` |
+| `bufferRetries` | `clickhouse_buffer_retries_total` | `buffer` |
+
+`outcome` of an operation is `success`, `stopped`, `failed`, `not_sent`, `server_failed` or
+`unknown`. With a `Metrics[IO]` in scope:
+
+```scala
+import metrics4s.runtime.cats.syntax.given
+import metrics4s.runtime.cats.CatsInstances.given
+import clickhouse4s.integrations.metrics4s.ClickHouseMetrics
+
+val client = for
+  observer <- ClickHouseMetrics.observer[IO].toResource
+  client   <- ClickHouseClientResource.fromBackend[IO](backend.observed(observer))
+yield client
+```
+
+`observer` registers the three operation metrics. `ClickHouseMetrics.buffers("events" -> events)`
+registers the buffer metrics for named buffers and reads their `BufferStats` when Prometheus scrapes,
+so nothing runs between scrapes. Register all buffers in one call: their names must differ.
+`ClickHouseMetrics.definitions` lists every definition, for dashboards and alerts.
+
+For your own names and labels, `MetricsObserver(requests, duration, poolWait)(labels)` takes a counter
+in `Long` and two histograms in `FiniteDuration` that you registered, with a label type of your choice.
+Both observers update instruments synchronously. To combine application-specific effects, implement
+the callback directly.
 
 In a Cats Effect application with a `Dispatcher[IO]`, a logging4s `Logging[IO]` named `log` and
 a metrics4s counter registered as `Counter("clickhouse_failures", "Failed database operations")`,

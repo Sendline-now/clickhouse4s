@@ -40,7 +40,7 @@ When a batch fails, inspect `InsertFailure.queryId`, `outcome` and `underlying`.
 | --- | --- | --- |
 | `NotSent` | The row payload was never submitted | Fix the cause before trying again |
 | `ServerFailed` | The server reported an error after dispatch | Check for partial writes, including dependent views |
-| `Unknown` | The acknowledgement is missing or unusable | Reconcile the logical batch against stored data |
+| `Unknown` | The acknowledgement is missing or unusable, or the server answered with error 319 | Reconcile the logical batch against stored data |
 
 Neither a reported error nor a lost connection guarantees rollback. Direct writes never replay a batch. [Buffered inserts](inserts.md#buffer-events) have a separate retry policy.
 See [Insert options](inserts.md#set-options-per-batch) for query IDs and deduplication tokens.
@@ -51,6 +51,8 @@ See [Insert options](inserts.md#set-options-per-batch) for query IDs and dedupli
 empty for unknown codes. `isTransient` identifies resource pressure and temporary availability
 failures. Reconcile writes separately. `getMessage` and `toString` omit server text. `serverName` and `serverMessage` can include
 sensitive details. Invalid UTF-8 in a server message becomes the replacement character. A Native
-insert rejected by the server still reports `ServerFailed` after the payload was sent. HTTP extracts the exception name when supplied by the server. The message can
+insert rejected by the server still reports `ServerFailed` after the payload was sent. Error 319
+(`UNKNOWN_STATUS_OF_INSERT`) means the server itself does not know whether the rows were written, so
+both transports report it as `Unknown`. HTTP extracts the exception name when supplied by the server. The message can
 still vary between versions. Transport failures hide the raw request URI and underlying exception. Inspect them only in a trusted context. Avoid logging
 cause chains, SQL bindings, HTTP URLs, credentials and tokens. See [Security](../SECURITY.md).

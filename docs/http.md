@@ -126,7 +126,11 @@ val result = read.withOptions(options).all
 
 Mode 2 restricts writes while allowing per-query settings. On both tested 26.x versions, setting the
 cancellation flag alone left a POST running for a user in mode 0. A locked readonly profile can reject
-these settings. In that case configure cancellation in the server profile. A proxy can keep its upstream
+these settings. In that case configure cancellation in the server profile.
+
+These are read settings. Pass them to the read with `withOptions`, as above. Do not put them in the
+client `defaults`: defaults apply to every operation, including inserts and DDL, and `readonly = 2`
+makes those fail. A proxy can keep its upstream
 connection open after the client disconnects. The client never sends an automatic `KILL QUERY`.
 
 ## HTTPS
