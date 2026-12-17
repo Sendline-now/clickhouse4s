@@ -30,7 +30,7 @@ final class RuntimeSpec extends AnyWordSpec:
               use *> client.pingOrRaise(2.seconds)
             }
           }
-          Unsafe.unsafe { implicit unsafe => Runtime.default.unsafe.run(program).getOrThrowFiberFailure() }
+          Unsafe.unsafe { unsafe ?=> Runtime.default.unsafe.run(program).getOrThrowFiberFailure() }
         }
         succeed
       }

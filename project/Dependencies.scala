@@ -60,10 +60,12 @@ object Dependencies {
   object Native {
     val lz4            = "at.yawk.lz4"     % "lz4-java"        % Versions.lz4
     val clickhouseData = ("com.clickhouse" % "clickhouse-data" % Versions.clickhouseJava)
-      .exclude("org.apache.commons", "commons-compress")
-      .exclude("org.apache.commons", "commons-lang3")
-      .exclude("commons-codec", "commons-codec")
-      .exclude("commons-io", "commons-io")
+      .excludeAll(
+        ExclusionRule("org.apache.commons", "commons-compress"),
+        ExclusionRule("org.apache.commons", "commons-lang3"),
+        ExclusionRule("commons-codec", "commons-codec"),
+        ExclusionRule("commons-io", "commons-io"),
+      )
     val nettyTransport = "io.netty"        % "netty-transport" % Versions.netty
     val nettyHandler   = "io.netty"        % "netty-handler"   % Versions.netty
 

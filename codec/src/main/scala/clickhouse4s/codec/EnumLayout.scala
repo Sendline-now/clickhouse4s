@@ -1,5 +1,7 @@
 package clickhouse4s.codec
 
+import scala.compiletime.asMatchable
+
 final class EnumLayout private (val sql: String, wide: Boolean, labels: Map[Int, String], values: Map[String, Int]):
   private[clickhouse4s] val default: String = labels(labels.keysIterator.min)
 
@@ -11,7 +13,7 @@ final class EnumLayout private (val sql: String, wide: Boolean, labels: Map[Int,
     val code = values.getOrElse(label, throw CodecError("Unknown enum label"))
     if wide then out.short(code) else out.byte(code)
 
-  override def equals(other: Any): Boolean = other match
+  override def equals(other: Any): Boolean = other.asMatchable match
     case that: EnumLayout => sql == that.sql
     case _                => false
   override def hashCode(): Int             = sql.hashCode

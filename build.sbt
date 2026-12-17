@@ -64,7 +64,8 @@ lazy val commonSettings = Seq(
     "-Wimplausible-patterns",
     "-Wrecurse-with-default",
   ),
-  scalacOptions ++= (if (sourceLevel.value == "future") Nil else Seq("-Werror", "-Wconf:msg=@nowarn annotation does not suppress any warnings:s")),
+  scalacOptions += "-Wconf:msg=@nowarn annotation does not suppress any warnings:s",
+  scalacOptions ++= (if (sourceLevel.value == "future") Nil else Seq("-Werror")),
 )
 
 lazy val unpublished = Seq(publish / skip := true)

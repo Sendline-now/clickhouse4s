@@ -5,6 +5,7 @@ import java.time.{Instant, LocalDate}
 import java.net.{Inet4Address, Inet6Address}
 
 import scala.quoted.*
+import scala.compiletime.asMatchable
 
 trait ValueDecoder[A]:
   def dataType: DataType
@@ -46,11 +47,11 @@ object ValueCodec:
   val replacingUtf8: ValueCodec[String]                  = text(true)
   private def text(replace: Boolean): ValueCodec[String] =
     instance[String](DataType.String)(
-      {
+      _.asMatchable match
         case bytes: Bytes => if replace then bytes.utf8Replacing else bytes.utf8
         case s: String    => s
         case _            => throw CodecError("Expected text")
-      },
+      ,
       identity
     )
 
