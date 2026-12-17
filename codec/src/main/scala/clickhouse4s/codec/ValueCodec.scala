@@ -43,7 +43,7 @@ object ValueCodec:
     val labels = names.iterator.zip(cases).toMap
     stringCodec.emap[A](text => labels.get(text).toRight("Unknown enum label"))(value => names(value.ordinal))
 
-  given aggregateCodec[S <: String & Singleton](using signature: ValueOf[S]): ValueCodec[AggregateState[S]] =
+  given aggregateCodec: [S <: String & Singleton] => (signature: ValueOf[S]) => ValueCodec[AggregateState[S]] =
     val tpe = DataType.parse(s"AggregateFunction(${signature.value})")
     instance[AggregateState[S]](tpe)(v => new AggregateState[S](v.asInstanceOf[Bytes]), _.bytes)
 
