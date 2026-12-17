@@ -1,6 +1,7 @@
 package clickhouse4s
 
 import java.util.UUID
+import java.util.concurrent.TimeoutException
 
 import scala.concurrent.duration.FiniteDuration
 
@@ -89,3 +90,5 @@ object ServerError:
 
 final case class ProtocolError(detail: String)    extends RuntimeException(detail)
 final case class CardinalityError(detail: String) extends RuntimeException(detail)
+
+private[clickhouse4s] final class PoolTimeout(message: String) extends TimeoutException(message)
