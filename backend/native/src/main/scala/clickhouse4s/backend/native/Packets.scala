@@ -94,8 +94,8 @@ private object Packets:
       case None          => out.byte(0)
       case Some(context) =>
         out.byte(1)
-        out.long(java.lang.Long.parseUnsignedLong(context.traceId.substring(16), 16))
         out.long(java.lang.Long.parseUnsignedLong(context.traceId.substring(0, 16), 16))
+        out.long(java.lang.Long.parseUnsignedLong(context.traceId.substring(16), 16))
         out.long(java.lang.Long.parseUnsignedLong(context.spanId, 16))
         out.string(context.state)
         out.byte(context.flags)
