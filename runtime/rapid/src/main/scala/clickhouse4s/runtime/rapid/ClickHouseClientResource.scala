@@ -13,6 +13,7 @@ object ClickHouseClientResource:
     }
 
 private object RapidRuntime extends Runtime[Task, RapidStream]:
+  def delay[A](body: => A): Task[A]                                = Task(body)
   def blocking[A](body: => A): Task[A]                             = Task(body)
   def scoped[A](pool: ConnectionPool)(body: Session => A): Task[A] = Task(Using.resource(pool.session())(body))
 

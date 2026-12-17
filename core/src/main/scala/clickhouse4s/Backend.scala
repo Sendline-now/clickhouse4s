@@ -48,6 +48,7 @@ object Streamable:
   private[clickhouse4s] def instance[S[*], A]: Streamable[S, A] = new Streamable[S, A] {}
 
 private[clickhouse4s] trait Runtime[F[*], S[*]]:
+  def delay[A](body: => A): F[A]
   def blocking[A](body: => A): F[A]
   def scoped[A](pool: ConnectionPool)(body: Session => A): F[A]
   def ingest[A](source: S[A], writer: => BatchWriter[A])(using Streamable[S, A]): F[IngestSummary]

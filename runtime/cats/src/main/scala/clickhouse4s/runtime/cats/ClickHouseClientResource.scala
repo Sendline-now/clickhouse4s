@@ -10,6 +10,7 @@ object ClickHouseClientResource:
     Resource.make(F.blocking(new Client(backend.open(), new CatsRuntime[F])))(_.close)
 
 private final class CatsRuntime[F[*]](using F: Async[F]) extends Runtime[F, CatsStream[F]]:
+  def delay[A](body: => A): F[A]                                = F.delay(body)
   def blocking[A](body: => A): F[A]                             = F.blocking(body)
   def scoped[A](pool: ConnectionPool)(body: Session => A): F[A] =
     F.bracket(F.delay(pool.session()))(s => F.interruptibleMany(body(s)))(s => F.blocking(s.close()))
