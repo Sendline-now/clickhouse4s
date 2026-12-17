@@ -7,7 +7,7 @@ import scala.util.Using
 import scala.util.control.NonFatal
 import scala.concurrent.duration.*
 
-import clickhouse4s.codec.{BatchOverflow, Field}
+import clickhouse4s.codec.{BatchOverflow, CodecError, Field}
 
 final case class BufferConfig(
     capacity: Int = 10000,
@@ -32,9 +32,10 @@ final case class BufferLoss(rows: Int, outcome: WriteOutcome, reason: LossReason
 final case class BufferStats(acknowledged: Long, dropped: Long, failed: Long, unknown: Long, pending: Long, retries: Long, lastLoss: Option[BufferLoss])
 
 final class BufferedInsert[F[*], A] private[clickhouse4s] (worker: BufferWorker[A], runtime: Runtime[F, ?]):
-  def offer(row: A): F[Boolean] = runtime.blocking(worker.offer(row))
-  def stats: F[BufferStats]     = runtime.blocking(worker.stats)
-  def close: F[BufferStats]     = runtime.blocking(worker.stop())
+  def offer(row: A): F[Boolean]                      = runtime.delay(worker.offer(row))
+  def stats: F[BufferStats]                          = runtime.delay(worker.stats)
+  def close: F[BufferStats]                          = runtime.blocking(worker.stop())
+  private[clickhouse4s] def unsafeStats: BufferStats = worker.stats
 
 private final class WritePool(pool: ConnectionPool) extends ConnectionPool:
   private val workers = scala.collection.mutable.Set.empty[BufferWorker[?]]
@@ -63,6 +64,7 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
   require(options.query.queryId.isEmpty && options.deduplicationToken.isEmpty, "Buffered inserts generate query IDs and batch tokens")
   private val queue                                           = new java.util.ArrayDeque[A]()
   private val thread                                          = new Thread(() => run(), "clickhouse4s-buffer")
+  private val batchRows                                       = config.batch.maxRows.min(config.capacity)
   private var deadline                                        = Option.empty[Deadline]
   private var flushAt                                         = 0L
   private var acknowledged, dropped, failed, unknown, retries = 0L
@@ -96,7 +98,7 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
       else
         if queue.isEmpty then flushAt = System.nanoTime() + config.flushInterval.toNanos
         queue.addLast(row)
-        if queue.size() == 1 || queue.size() == config.batch.maxRows then notifyAll()
+        if queue.size() == 1 || queue.size() == batchRows then notifyAll()
         None
     }
     rejection.foreach(report)
@@ -114,23 +116,33 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
       while !ended && limit.hasTimeLeft() && Thread.currentThread() != thread do TimeUnit.NANOSECONDS.timedWait(this, limit.timeLeft.toNanos)
       if ended || Thread.currentThread() == thread then List.empty
       else
-        ended = true
+        val losses = drain(LossReason.ShutdownTimeout)
         thread.interrupt()
-        val waiting = queue.size()
-        queue.clear()
-        val losses  = List(
-          BufferLoss(dispatched, WriteOutcome.Unknown, LossReason.ShutdownTimeout, sending),
-          BufferLoss(active - dispatched, WriteOutcome.NotSent, LossReason.ShutdownTimeout, None),
-          BufferLoss(waiting, WriteOutcome.NotSent, LossReason.ShutdownTimeout, None)
-        ).filter(_.rows > 0)
-        losses.foreach(account)
-        active = 0
         notifyAll()
         losses
     }
     losses.foreach(report)
     if Thread.currentThread() != thread then owner.remove(this)
     stats
+
+  private def drain(reason: LossReason): List[BufferLoss] =
+    ended = true
+    val losses = List(
+      BufferLoss(dispatched, WriteOutcome.Unknown, reason, sending),
+      BufferLoss(active - dispatched, WriteOutcome.NotSent, reason, None),
+      BufferLoss(queue.size(), WriteOutcome.NotSent, reason, None)
+    ).filter(_.rows > 0)
+    queue.clear()
+    losses.foreach(account)
+    active = 0
+    clearDispatch()
+    losses
+
+  private def abandon(error: Throwable): Unit =
+    val losses = synchronized {
+      if ended then List.empty else drain(LossReason.Failed(error))
+    }
+    losses.foreach(report)
 
   private def clearDispatch(): Unit =
     sending = None
@@ -141,22 +153,30 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
     lastLoss = Some(loss)
 
   private def take(): Vector[A] = synchronized {
-    while !ended && deadline.isEmpty && (queue.isEmpty || queue.size() < config.batch.maxRows && flushAt - System.nanoTime() > 0) do
+    while !ended && deadline.isEmpty && (queue.isEmpty || queue.size() < batchRows && flushAt - System.nanoTime() > 0) do
       if queue.isEmpty then wait()
       else TimeUnit.NANOSECONDS.timedWait(this, flushAt - System.nanoTime())
     if ended || queue.isEmpty then Vector.empty
     else
-      active = queue.size().min(config.batch.maxRows)
+      active = queue.size().min(batchRows)
       Vector.fill(active)(queue.removeFirst())
+  }
+
+  private def pause(delay: FiniteDuration): Unit = synchronized {
+    val until = System.nanoTime() + delay.toNanos
+    while !ended && deadline.isEmpty && until - System.nanoTime() > 0 do TimeUnit.NANOSECONDS.timedWait(this, until - System.nanoTime())
   }
 
   private def run(): Unit =
     try
       var batch = take()
       while batch.nonEmpty do
-        write(batch)
+        write(batch, refreshed = false)
         batch = take()
-    catch case _: InterruptedException => ()
+    catch
+      case error: Throwable =>
+        abandon(error)
+        if !error.isInstanceOf[InterruptedException] then throw error
     finally
       synchronized {
         ended = true
@@ -164,8 +184,8 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
       }
       owner.remove(this)
 
-  private def recordFailure(loss: BufferLoss): Unit =
-    fields = None
+  private def recordFailure(loss: BufferLoss, keepSchema: Boolean = false): Unit =
+    if !keepSchema then fields = None
     val publish = synchronized {
       if !ended then
         clearDispatch()
@@ -175,16 +195,19 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
     }
     if publish then report(loss)
 
-  private def write(rows: Vector[A]): Unit =
+  private def write(rows: Vector[A], refreshed: Boolean): Unit =
     val token     = UUID.randomUUID().toString
     val input     = options.copy(deduplicationToken = Some(token))
     var attempt   = 0
     var uncertain = false
     var complete  = false
+    var current   = refreshed
     while !complete do
       var submitted = false
       try
-        if fields.isEmpty then fields = Some(Using.resource(owner.session())(_.prepare(table, options.query)))
+        if fields.isEmpty then
+          fields = Some(Using.resource(owner.session())(_.prepare(table, options.query)))
+          current = true
         Using.resource(owner.session()) { session =>
           synchronized {
             if ended then throw InterruptedException()
@@ -202,18 +225,21 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
         }
         complete = true
       catch
-        case failure: InterruptedException                                                             =>
+        case failure: InterruptedException                                                                             =>
           val outcome = if submitted || uncertain then WriteOutcome.Unknown else WriteOutcome.NotSent
           recordFailure(BufferLoss(rows.length, outcome, LossReason.Failed(failure), Some(token)))
           if synchronized(ended) then throw failure
           complete = true
-        case InsertFailure(_, WriteOutcome.NotSent, _: BatchOverflow) if rows.length > 1 && !uncertain =>
+        case InsertFailure(_, WriteOutcome.NotSent, _: CodecError) if !current && !uncertain                           =>
+          synchronized { clearDispatch() }
+          fields = None
+        case InsertFailure(_, WriteOutcome.NotSent, _: BatchOverflow | _: CodecError) if rows.length > 1 && !uncertain =>
           synchronized { clearDispatch() }
           val (left, right) = rows.splitAt(rows.length / 2)
-          write(left)
-          write(right)
+          write(left, current)
+          write(right, current)
           complete = true
-        case NonFatal(error)                                                                           =>
+        case NonFatal(error)                                                                                           =>
           val (outcome, cause) = error match
             case failure: InsertFailure => failure.outcome                                                    -> failure.underlying
             case _                      => (if submitted then WriteOutcome.Unknown else WriteOutcome.NotSent) -> error
@@ -227,14 +253,15 @@ private final class BufferWorker[A](owner: WritePool, table: Table[A], options: 
                 case _: java.io.IOException | _: TimeoutException => true
                 case _                                            => false
           if retry && attempt < config.retryDelays.size then
-            TimeUnit.NANOSECONDS.sleep(config.retryDelays(attempt).toNanos)
+            pause(config.retryDelays(attempt))
             attempt += 1
             synchronized {
               if ended then throw InterruptedException()
               retries += 1
             }
           else
-            val reason = LossReason.Failed(error)
-            recordFailure(BufferLoss(rows.length, if uncertain then WriteOutcome.Unknown else outcome, reason, Some(token)))
+            val rowError = current && error.isInstanceOf[InsertFailure] && cause.isInstanceOf[CodecError]
+            val reason   = LossReason.Failed(error)
+            recordFailure(BufferLoss(rows.length, if uncertain then WriteOutcome.Unknown else outcome, reason, Some(token)), keepSchema = rowError)
             complete = true
   end write

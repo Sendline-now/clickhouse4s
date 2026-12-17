@@ -15,6 +15,8 @@ object ClickHouseClientResource:
     }
 
 private final class KyoRuntime(executor: ExecutorService) extends Runtime[KIO, KStream]:
+  def delay[A](body: => A): KIO[A] = Sync.defer(Abort.catching(body))
+
   def blocking[A](body: => A): KIO[A] =
     Sync.acquireReleaseWith(Sync.defer(new Job[A]))(job => Sync.defer(job.cancel())) { job =>
       Sync.defer {
