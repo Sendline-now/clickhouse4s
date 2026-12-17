@@ -303,6 +303,24 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
     }
 
 
+    "report an unknown outcome when the server cannot tell whether an insert was written" in {
+      peer(54460) { remote =>
+        remote.describe()
+        remote.request()
+        remote.data("n", "Int64", None)
+        remote.in.unsigned() shouldBe 2L
+        remote.in.string() shouldBe ""
+        Block.read(remote.in).rows shouldBe 1
+        remote.endData()
+        remote.error(319)
+      } { session =>
+        val error = intercept[InsertFailure](session.insert(Table[NumberRow]("numbers"), Vector(NumberRow(1L))))
+        error.outcome shouldBe WriteOutcome.Unknown
+        error.underlying.asInstanceOf[ServerError].code shouldBe 319
+      }
+    }
+
+
     "reuse a synchronized channel before opening a second one" in {
       Using.resource(new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { listener =>
         listener.setSoTimeout(5000)

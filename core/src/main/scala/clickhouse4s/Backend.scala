@@ -70,6 +70,8 @@ final case class ServerError(queryId: Option[UUID], code: Int, serverMessage: St
   def isTransient: Boolean      = ServerError.transient.contains(code)
   override def toString: String = getMessage
 
+  private[clickhouse4s] def afterDispatch: WriteOutcome = if code == 319 then WriteOutcome.Unknown else WriteOutcome.ServerFailed
+
 object ServerError:
   private val transient                       = Set(159, 202, 203, 209, 210, 241, 242, 252, 279, 285, 777, 778, 999)
   private lazy val names                      =
