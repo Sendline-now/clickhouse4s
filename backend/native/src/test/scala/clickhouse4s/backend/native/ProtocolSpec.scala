@@ -288,6 +288,21 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
       }
     }
 
+    "send the trace ID high half first, the way the server reads a UUID" in {
+      val trace = TraceContext("0123456789abcdef0011223344556677", "8899aabbccddeeff")
+      peer(54460) { remote =>
+        remote.request()
+        remote.trace shouldBe Some("0123456789abcdef0011223344556677-8899aabbccddeeff")
+        remote.data("n", "Int64", Some(1L))
+        remote.end()
+      } { session =>
+        val cursor = session.query(sql"SELECT 1".render, summon[RowDecoder[Long]], FieldNaming.exact, QueryOptions(trace = Some(trace)))
+        cursor.next() shouldBe 1L
+        cursor.hasNext shouldBe false
+      }
+    }
+
+
     "reuse a synchronized channel before opening a second one" in {
       Using.resource(new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { listener =>
         listener.setSoTimeout(5000)

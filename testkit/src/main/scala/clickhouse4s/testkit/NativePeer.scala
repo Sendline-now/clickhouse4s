@@ -59,8 +59,10 @@ final class NativePeer(val socket: Socket):
 
   private var lastId                = ""
   private var lastSettings          = Map.empty[String, String]
+  private var lastTrace             = Option.empty[String]
   def queryId: String               = lastId
   def settings: Map[String, String] = lastSettings
+  def trace: Option[String]         = lastTrace
 
   def request(): Unit =
     require(in.unsigned() == 1L)
@@ -79,7 +81,18 @@ final class NativePeer(val socket: Socket):
     in.unsigned()
     in.unsigned()
     in.string()
-    (0 until 6).foreach(_ => in.unsigned())
+    in.unsigned()
+    in.unsigned()
+    lastTrace =
+      if in.byte() == 0 then None
+      else
+        val high = in.long()
+        val low  = in.long()
+        val span = in.long()
+        in.string()
+        in.byte()
+        Some(f"$high%016x$low%016x-$span%016x")
+    (0 until 3).foreach(_ => in.unsigned())
     lastSettings = Map.empty
     var key = in.string()
     while key.nonEmpty do
