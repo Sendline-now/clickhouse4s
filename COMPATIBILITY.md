@@ -1,0 +1,53 @@
+# Compatibility
+
+[← back to the README](README.md) · [all guides](docs/README.md)
+
+## Build and runtime
+
+| Component | Version |
+| --- | --- |
+| sbt | 2.1.2 |
+| Build JDK | 25 |
+| Scala | 3.9.0 for library modules, 3.10.1 for integration tests |
+| Java | Java 17 class files. `clickhouse4s-rapid` needs JDK 21, because rapid runs on virtual threads, and `clickhouse4s-kyo` needs JDK 25 |
+| Runtimes | cats-effect 3.7.1 with fs2 3.16.0, ZIO 2.1.27, Kyo 1.0.0-RC7, rapid 2.10.0 |
+| HTTP adapters | Apache HttpClient 5.6.4, http4s 0.23.39, sttp 4.1.6 |
+
+[Dependencies.scala](project/Dependencies.scala) has the exact versions. CI runs the tests on JDK 17 and 21 for every
+module that supports them, and the whole build on JDK 25.
+
+## ClickHouse versions
+
+| Version | Native TCP | Apache HTTP | http4s | sttp |
+| --- | --- | --- | --- | --- |
+| 26.3.77.6 | Passed | Passed | Passed | Passed |
+| 26.8.67.13 | Passed | Passed | Passed | Passed |
+
+Each cell covers a batch insert, streamed read, server error and a failure after partial results on
+all four runtimes over plaintext loopback. The late-failure check requires a nonempty prefix followed
+by error 395. The http4s and sttp fixtures use a Cats Effect dispatcher for transport even when the
+application uses a different runtime. Additional Cats Effect tests cover a readonly account, binary strings,
+large parameters, delayed headers, late stream errors and streams of ten million rows per transport.
+Native TLS was exercised on both servers using local certificates. Apache HTTPS also passed on both versions with a trusted local certificate and rejected the untrusted certificate.
+
+The HTTP support floor is **ClickHouse 25.12 with `X-ClickHouse-Exception-Tag`**. The header is
+mandatory to detect exceptions after HTTP 200. A 25.8.33.6 server without the header failed
+explicitly with `ProtocolError` as expected. The two 26.x builds above are the tested positive cases.
+
+[Testing](docs/testing.md) explains how to rerun the matrix. See [Row codecs](docs/codecs.md) for
+the type mappings and [Roadmap](ROADMAP.md) for unsupported features.
+
+## What the artifacts promise
+
+* `versionScheme := "semver-spec"` describes the contract of published artifacts.
+* Binary compatibility is checked by [MiMa](https://github.com/lightbend/mima) on every CI build. `0.1.0` is the first
+  baseline.
+* While the library is on `0.x`, a minor release may break binary or source compatibility. Every break is listed here
+  with a migration section.
+* `clickhouse4s-kyo` sits outside that promise while Kyo is on a release candidate (`1.0.0-RC7`).
+* A project on Scala 3.9 or newer can use the library. One on Scala 3.3 LTS cannot, because TASTy is not forward
+  compatible.
+
+## Release history
+
+* `0.1.0` is the first release.
