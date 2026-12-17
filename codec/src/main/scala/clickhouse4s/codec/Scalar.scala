@@ -4,6 +4,8 @@ import java.util.UUID
 import java.time.{Instant, LocalDate}
 import java.net.{Inet6Address, InetAddress}
 
+import scala.compiletime.asMatchable
+
 private[clickhouse4s] object Scalar:
   def read(in: BinaryInput, t: DataType, stringLimit: Int): Any = t match
     case DataType.Time                    => Numbers.duration(in.int().toLong, 0)
@@ -72,7 +74,7 @@ private[clickhouse4s] object Scalar:
       case DataType.Time                       => out.int(Numbers.timeTicks(v.asInstanceOf[java.time.Duration], 0).toInt)
       case DataType.Time64(p)                  => out.long(Numbers.timeTicks(v.asInstanceOf[java.time.Duration], p))
       case DataType.String | DataType.JSON     =>
-        v match
+        v.asMatchable match
           case bytes: Bytes =>
             out.unsigned(bytes.length.toLong)
             out.raw(bytes.data)

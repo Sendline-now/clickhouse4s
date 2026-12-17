@@ -4,6 +4,8 @@ import java.util.Arrays
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
 
+import scala.compiletime.asMatchable
+
 final class Bytes private[clickhouse4s] (private[clickhouse4s] val data: Array[Byte]):
   def utf8: String                         =
     val text = utf8Replacing
@@ -14,7 +16,7 @@ final class Bytes private[clickhouse4s] (private[clickhouse4s] val data: Array[B
   def utf8Replacing: String                = new String(data, UTF_8)
   def length: Int                          = data.length
   def toArray: Array[Byte]                 = data.clone()
-  override def equals(other: Any): Boolean = other match
+  override def equals(other: Any): Boolean = other.asMatchable match
     case that: Bytes => Arrays.equals(data, that.data)
     case _           => false
   override def hashCode(): Int             = Arrays.hashCode(data)

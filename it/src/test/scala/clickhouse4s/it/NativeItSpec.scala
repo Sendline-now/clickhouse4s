@@ -118,7 +118,7 @@ final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
         case server: ServerError => require(server.code == 47 && server.serverName == "DB::Exception")
         case other               => throw other
 
-      def zioRun = IO.fromFuture(IO(zio.Unsafe.unsafe { implicit unsafe =>
+      def zioRun = IO.fromFuture(IO(zio.Unsafe.unsafe { unsafe ?=>
         zio.Runtime.default.unsafe.runToFuture(zio.ZIO.scoped {
           clickhouse4s.runtime.zio.ClickHouseClientResource.fromBackend(backend).flatMap { client =>
             for
@@ -605,7 +605,7 @@ final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
             read.stream.take(1).runCollect *> read.fold(0L)((acc, n) => acc + n.toLongExact.toOption.get)
           }
         }
-        IO.fromFuture(IO(zio.Unsafe.unsafe { implicit unsafe => zio.Runtime.default.unsafe.runToFuture(run) })).map(_ shouldBe 45L)
+        IO.fromFuture(IO(zio.Unsafe.unsafe { unsafe ?=> zio.Runtime.default.unsafe.runToFuture(run) })).map(_ shouldBe 45L)
       }
 
       "cancel a blocked read and reacquire the only lease" in {
