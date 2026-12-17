@@ -20,8 +20,8 @@ If clickhouse4s saves you time, a ⭐ on GitHub helps other Scala developers fin
 Native TCP is the default choice. For deployments behind an HTTP proxy or applications with an existing
 HTTP client, choose Apache HttpClient, http4s or sttp. A query has the same Scala type on all four transports.
 
-> The guides on this branch include unreleased changes for 0.2.0. See the
-> [migration notes](COMPATIBILITY.md#migrating-from-010-to-020) and [changelog](CHANGELOG.md).
+> Upgrading from 0.1.0? See the [migration notes](COMPATIBILITY.md#migrating-from-010-to-020) and
+> [changelog](CHANGELOG.md).
 
 ## What you get
 
@@ -41,8 +41,8 @@ Add one transport and one runtime. This example uses Native TCP and `cats-effect
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "clickhouse4s-native" % "0.1.0", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
-  "now.sendline" %% "clickhouse4s-cats"   % "0.1.0", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid
+  "now.sendline" %% "clickhouse4s-native" % "0.2.0", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
+  "now.sendline" %% "clickhouse4s-cats"   % "0.2.0", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid
 )
 ```
 
@@ -178,7 +178,7 @@ Use one backend or [group equivalent replicas](docs/connecting.md#multiple-hosts
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "clickhouse4s-<module>" % "0.1.0"
+"now.sendline" %% "clickhouse4s-<module>" % "0.2.0"
 ```
 
 | | Module | What it gives you |
@@ -191,7 +191,7 @@ Published for `Scala 3.9 LTS` under `now.sendline`:
 | | `clickhouse4s-http-apache`, `clickhouse4s-http4s`, `clickhouse4s-sttp` | the adapters |
 | | `clickhouse4s-http-fs2` | the fs2 response bridge for http4s and sttp |
 | runtime | `clickhouse4s-cats`, `clickhouse4s-zio`, `clickhouse4s-kyo`, `clickhouse4s-rapid` | `ClickHouseClientResource` and the stream instances |
-| integrations (unreleased) | `clickhouse4s-logging4s`, `clickhouse4s-metrics4s`, `clickhouse4s-opentelemetry` | [observers and trace propagation](docs/observing.md) |
+| integrations | `clickhouse4s-logging4s`, `clickhouse4s-metrics4s`, `clickhouse4s-opentelemetry` | [observers and trace propagation](docs/observing.md) |
 | testkit | `clickhouse4s-testkit` | a scripted Native server and runtime checks |
 | | `clickhouse4s-http-testkit` | the contract checks for an HTTP adapter |
 
