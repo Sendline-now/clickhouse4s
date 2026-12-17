@@ -87,9 +87,47 @@ separately. Wrap the password in `clickhouse4s.Secret`. For local tests use `Htt
   each body read has a 30-second idle timeout by default, bounded by the remaining request budget.
   A streaming pull decodes up to 512 rows from buffered data. A partial row waits for the next pull.
 * `RowLimits` defaults to 64 MiB for the request body and for each decoded row, 4,096 columns,
-  8 MiB per string and 1,048,576 nested elements per row. The encoded request URI is limited to 65,536 characters.
+  8 MiB per string and 1,048,576 nested elements per row. A column name or type can take up to 1 MiB. The encoded request URI is limited to 65,536 characters.
 * HTTP reads target ClickHouse 25.12 or newer. The server must return `RowBinaryWithNamesAndTypes` and the ClickHouse exception tag on reads.
   A proxy must preserve these headers. A late exception can fail a stream after HTTP 200.
+
+`Apache.owned()` uses `HttpSettings.connectTimeout` for connection establishment. It defaults to
+`requestTimeout`. Configure connect timeouts on borrowed clients directly.
+
+## Compression
+
+Set `compression = HttpCompression.Gzip` or `HttpCompression.Zstd` in `HttpSettings` to compress
+insert bodies and negotiate compressed responses. The default is `HttpCompression.Off`.
+SQL and multipart parameters remain uncompressed. Limits on input rows apply after decompression.
+Keep automatic decompression disabled on the HTTP client. ZSTD needs the [optional JNI dependency](connecting.md#compression).
+
+## Cancelling a read
+
+A timeout or cancellation closes the client exchange. By default ClickHouse can keep running the
+query. Set `maxExecutionTime` for a server-side limit. To have the server also watch for a closed
+HTTP connection, opt in on the read.
+
+```scala
+import scala.concurrent.duration.*
+
+import clickhouse4s.QueryOptions
+
+val options = QueryOptions(
+  timeout = Some(15.seconds),
+  maxExecutionTime = Some(10.seconds),
+  settings = Map(
+    "readonly" -> "2",
+    "cancel_http_readonly_queries_on_client_close" -> "1"
+  )
+)
+
+val result = read.withOptions(options).all
+```
+
+Mode 2 restricts writes while allowing per-query settings. On both tested 26.x versions, setting the
+cancellation flag alone left a POST running for a user in mode 0. A locked readonly profile can reject
+these settings. In that case configure cancellation in the server profile. A proxy can keep its upstream
+connection open after the client disconnects. The client never sends an automatic `KILL QUERY`.
 
 ## HTTPS
 

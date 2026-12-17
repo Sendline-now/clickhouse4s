@@ -19,6 +19,7 @@ enum DataType:
   case Nullable(inner: DataType)
   case LowCardinality(inner: DataType)
   case Array(inner: DataType)
+  case AggregateFunction(function: Predef.String, arguments: Vector[DataType])
 
   private lazy val shape: DataType = this match
     case NamedTuple(fields) => Tuple(fields.map(_.dataType))
@@ -64,20 +65,21 @@ enum DataType:
     case (a, b)                                           => a == b
 
   def sql: Predef.String = this match
-    case Time64(p)           => s"Time64($p)"
-    case NamedTuple(fields)  => DataType.record("Tuple", fields)
-    case Nested(fields)      => DataType.record("Nested", fields)
-    case Enumeration(layout) => layout.sql
-    case FixedString(n)      => s"FixedString($n)"
-    case Tuple(elements)     => elements.map(_.sql).mkString("Tuple(", ", ", ")")
-    case Map(k, v)           => s"Map(${k.sql}, ${v.sql})"
-    case DateTime(zone)      => zone.fold("DateTime")(z => s"DateTime('$z')")
-    case DateTime64(p, zone) => zone.fold(s"DateTime64($p)")(z => s"DateTime64($p, '$z')")
-    case Decimal(p, s)       => s"Decimal($p, $s)"
-    case Nullable(t)         => s"Nullable(${t.sql})"
-    case LowCardinality(t)   => s"LowCardinality(${t.sql})"
-    case Array(t)            => s"Array(${t.sql})"
-    case _                   => productPrefix
+    case AggregateFunction(function, args) => (function +: args.map(_.sql)).mkString("AggregateFunction(", ", ", ")")
+    case Time64(p)                         => s"Time64($p)"
+    case NamedTuple(fields)                => DataType.record("Tuple", fields)
+    case Nested(fields)                    => DataType.record("Nested", fields)
+    case Enumeration(layout)               => layout.sql
+    case FixedString(n)                    => s"FixedString($n)"
+    case Tuple(elements)                   => elements.map(_.sql).mkString("Tuple(", ", ", ")")
+    case Map(k, v)                         => s"Map(${k.sql}, ${v.sql})"
+    case DateTime(zone)                    => zone.fold("DateTime")(z => s"DateTime('$z')")
+    case DateTime64(p, zone)               => zone.fold(s"DateTime64($p)")(z => s"DateTime64($p, '$z')")
+    case Decimal(p, s)                     => s"Decimal($p, $s)"
+    case Nullable(t)                       => s"Nullable(${t.sql})"
+    case LowCardinality(t)                 => s"LowCardinality(${t.sql})"
+    case Array(t)                          => s"Array(${t.sql})"
+    case _                                 => productPrefix
 
 object DataType:
   private def record(kind: Predef.String, fields: Vector[Field]): Predef.String =
@@ -142,6 +144,10 @@ object DataType:
       def children = split(args).map(part => loop(part, depth + 1))
       text.substring(0, start) match
         case kind @ ("Enum8" | "Enum16") => Enumeration(EnumLayout.parse(kind, split(args)))
+        case "AggregateFunction"         =>
+          val parts = split(args)
+          if parts.isEmpty || !parts.head.matches("[a-zA-Z][a-zA-Z0-9_]*") then throw CodecError("Invalid aggregate function")
+          AggregateFunction(parts.head, parts.tail.map(arg => loop(arg, depth + 1)))
         case "SimpleAggregateFunction"   =>
           val parts = split(args)
           if parts.length != 2 || !parts.head.matches("[A-Za-z_][A-Za-z0-9_]*") then throw CodecError("Invalid SimpleAggregateFunction")

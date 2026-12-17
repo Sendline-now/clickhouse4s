@@ -71,4 +71,5 @@ The artifact is `clickhouse4s-` and the name in the second column.
 | `native` | `native` | `backend/native` |
 | `http`, `httpApache`, `httpFs2`, `http4s`, `sttp` | `http`, `http-apache`, `http-fs2`, `http4s`, `sttp` | `backend/http` |
 | `cats`, `zio`, `kyo`, `rapid` | the same | `runtime` |
+| `logging4s`, `metrics4s`, `opentelemetry` | the same | `integrations` |
 | `testkit`, `httpTestkit` | `testkit`, `http-testkit` | `testkit`, `testkit/http` |

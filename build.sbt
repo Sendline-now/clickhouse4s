@@ -75,7 +75,7 @@ lazy val unpublished = Seq(publish / skip := true, mimaPreviousArtifacts := Set.
 lazy val codec = project
   .in(file("codec"))
   .settings(commonSettings)
-  .settings(name := "clickhouse4s-codec")
+  .settings(name := "clickhouse4s-codec", libraryDependencies += Dependencies.zstd % Provided)
 
 lazy val codecNative = project
   .in(file("codec/native"))
@@ -237,6 +237,7 @@ lazy val it = project
     Test / envVars ++= sys.env.get("DOCKER_HOST").map("DOCKER_HOST" -> _).toMap,
     libraryDependencies ++= Seq(
       Dependencies.Testing.testcontainers,
+      Dependencies.zstd                       % Test,
       Dependencies.Cats.catsEffectTesting,
       Dependencies.Benchmarks.referenceClient % Test,
       Dependencies.Sttp.fs2                   % Test,
@@ -245,9 +246,39 @@ lazy val it = project
   )
   .dependsOn(native, httpApache, http4s, sttp, cats, zio, kyo, rapid, testkit, httpTestkit)
 
+lazy val logging4s = project
+  .in(file("integrations/logging4s"))
+  .settings(commonSettings)
+  .settings(
+    name                  := "clickhouse4s-logging4s",
+    mimaPreviousArtifacts := Set.empty,
+    libraryDependencies += Dependencies.logging4s,
+  )
+  .dependsOn(core)
+
+lazy val metrics4s = project
+  .in(file("integrations/metrics4s"))
+  .settings(commonSettings)
+  .settings(
+    name                  := "clickhouse4s-metrics4s",
+    mimaPreviousArtifacts := Set.empty,
+    libraryDependencies += Dependencies.metrics4s,
+  )
+  .dependsOn(core)
+
+lazy val opentelemetry = project
+  .in(file("integrations/opentelemetry"))
+  .settings(commonSettings)
+  .settings(
+    name                  := "clickhouse4s-opentelemetry",
+    mimaPreviousArtifacts := Set.empty,
+    libraryDependencies += Dependencies.opentelemetry,
+  )
+  .dependsOn(core)
+
 lazy val root = project
   .in(file("."))
   .settings(commonSettings)
   .settings(unpublished)
   .settings(name := "clickhouse4s")
-  .aggregate(codec, codecNative, codecRowBinary, core, backend, runtime, testkit, httpTestkit, examples)
+  .aggregate(codec, codecNative, codecRowBinary, core, backend, runtime, testkit, httpTestkit, logging4s, metrics4s, opentelemetry, examples)

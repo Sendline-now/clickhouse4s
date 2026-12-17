@@ -15,25 +15,41 @@ import io.netty.channel.{Channel, ChannelHandlerContext, ChannelInboundHandlerAd
 import clickhouse4s.codec.{BinaryInput, BinaryOutput}
 
 private final class NativeSocket(pool: NativePool, initial: Deadline) extends AutoCloseable:
-  private val settings   = pool.settings
-  private val inbox      = new Inbox
-  private val connection = new Bootstrap()
+  private val settings                               = pool.settings
+  private val connectTimeout                         = settings.connectTimeout.getOrElse(settings.timeout)
+  private val inbox                                  = new Inbox
+  private val connection                             = new Bootstrap()
     .group(pool.group)
     .channel(classOf[NioSocketChannel])
     .option(ChannelOption.AUTO_READ, java.lang.Boolean.FALSE)
-    .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Int.box(settings.timeout.toMillis.toInt))
+    .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Int.box(connectTimeout.toMillis.toInt))
     .handler(new ChannelInitializer[Channel]:
       def initChannel(ch: Channel): Unit =
         pool.tls.foreach { ssl =>
-          val _ = ch.pipeline().addLast(ssl.newHandler(ch.alloc(), settings.host, settings.port))
+          val handler    = ssl.newHandler(ch.alloc(), settings.host, settings.port)
+          val parameters = handler.engine().getSSLParameters
+          parameters.setEndpointIdentificationAlgorithm("HTTPS")
+          handler.engine().setSSLParameters(parameters)
+          handler.setHandshakeTimeoutMillis(connectTimeout.toMillis)
+          val _          = ch.pipeline().addLast(handler)
         }
         val _ = ch.pipeline().addLast(inbox))
     .connect(settings.host, settings.port)
-  private val channel    = connection.channel()
-  private val source     = new Source(channel, inbox, initial, settings.timeout)
-  val in                 = new BinaryInput(source, settings.limits.maxBytes)
-  val compression        = settings.compression
-  var revision           = 0
+  private val channel                                = connection.channel()
+  private val source                                 = new Source(channel, inbox, initial, settings.timeout)
+  val in                                             = new BinaryInput(source, settings.limits.maxBytes)
+  val compression                                    = settings.compression
+  var readRows, readBytes, writtenRows, writtenBytes = 0L
+  var allowTotals                                    = false
+  var totals                                         = Option.empty[clickhouse4s.codec.native.Block]
+  def resetStats(): Unit                             =
+    allowTotals = false
+    totals = None
+    readRows = 0
+    readBytes = 0
+    writtenRows = 0
+    writtenBytes = 0
+  var revision                                       = 0
 
   val limits                                                    = settings.limits
   def configure(deadline: Deadline, idle: FiniteDuration): Unit =
@@ -42,12 +58,15 @@ private final class NativeSocket(pool: NativePool, initial: Deadline) extends Au
 
   def checkDeadline(): Unit = source.checkDeadline()
 
+  def useRequestDeadline(): Unit = source.idle = source.deadline.timeLeft
+
   private def await(future: Future[?]): Unit =
     if !future.await(source.waitNanos, TimeUnit.NANOSECONDS) then throw TimeoutException("Native I/O timeout")
     if !future.isSuccess then throw IOException("Native I/O failed", future.cause())
     checkDeadline()
 
   def connect(): Unit =
+    configure(initial.timeLeft.min(connectTimeout).fromNow, connectTimeout)
     await(connection)
     if settings.tls then await(channel.pipeline().get(classOf[SslHandler]).handshakeFuture())
     revision = Packets.hello(this, settings)

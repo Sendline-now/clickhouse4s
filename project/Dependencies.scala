@@ -24,6 +24,11 @@ object Dependencies {
     val http4s           = "0.23.39"
     val sttp             = "4.1.6"
 
+    val zstd          = "1.5.7-6"
+    val logging4s     = "7.2.0"
+    val metrics4s     = "2.1.0"
+    val opentelemetry = "1.69.0"
+
     val scalatest      = "3.2.20"
     val testcontainers = "2.0.5"
   }
@@ -57,6 +62,11 @@ object Dependencies {
     val all: Seq[ModuleID] = Seq(rapidCore, rapidTest)
   }
 
+  val zstd          = "com.github.luben" % "zstd-jni"          % Versions.zstd
+  val logging4s     = "now.sendline"    %% "logging4s-core"    % Versions.logging4s
+  val metrics4s     = "now.sendline"    %% "metrics4s-core"    % Versions.metrics4s
+  val opentelemetry = "io.opentelemetry" % "opentelemetry-api" % Versions.opentelemetry
+
   object Native {
     val lz4            = "at.yawk.lz4"     % "lz4-java"        % Versions.lz4
     val clickhouseData = ("com.clickhouse" % "clickhouse-data" % Versions.clickhouseJava)
@@ -69,7 +79,7 @@ object Dependencies {
     val nettyTransport = "io.netty"        % "netty-transport" % Versions.netty
     val nettyHandler   = "io.netty"        % "netty-handler"   % Versions.netty
 
-    val all: Seq[ModuleID] = Seq(lz4, clickhouseData, nettyTransport, nettyHandler)
+    val all: Seq[ModuleID] = Seq(lz4, clickhouseData % Test, nettyTransport, nettyHandler)
   }
 
   object Apache {

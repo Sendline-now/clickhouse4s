@@ -34,7 +34,7 @@ Native TCP, Apache HTTP and the official Java client v2 over HTTP. Use a disposa
 127.0.0.1 with ports 9000 and 8123, an empty default password and no TLS. Each invocation reads
 16,384 Int64 values from `numbers` and returns their sum. Setup validates the checksum on each
 path before measurement. Clients are reused, compression is off and the query uses one server thread.
-Native includes its default pool probe. Measurements include runtime and transport overhead.
+Override the ports with `-p nativePort=9000 -p httpPort=8123`. Native includes its default pool probe. Measurements include runtime and transport overhead.
 
 ```sh
 sbt "benchmarks/compile; benchmarks/Jmh/run -t 1 -f 3 -wi 5 -i 5 -prof gc .*ClientBenchmark.*"
@@ -43,6 +43,9 @@ sbt "benchmarks/compile; benchmarks/Jmh/run -t 1 -f 3 -wi 5 -i 5 -prof gc .*Clie
 Report queries per second and bytes per query. There are no comparative results yet.
 
 ## Results
+
+The following measurements used the 0.1.0 decoder and `ByteArrayInputStream`. The current benchmark
+uses an unsynchronized array source. Rerun both implementations with the same source before comparing.
 
 17 December 2026. Windows, Core i7-13700KF, OpenJDK 25.0.1,
 default heap, one worker, two forks, three one-second warmups and five one-second measurements per fork.

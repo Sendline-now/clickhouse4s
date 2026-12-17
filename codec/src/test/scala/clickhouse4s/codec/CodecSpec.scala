@@ -239,6 +239,13 @@ final class CodecSpec extends AnyWordSpec, Matchers:
   }
 
   "UInt64" should {
+    "reject overflow in the explicit Long mapping and report domain errors" in {
+      ValueCodec.uint64AsLong.decode(Long.MaxValue) shouldBe Long.MaxValue
+      a[CodecError] should be thrownBy ValueCodec.uint64AsLong.decode(-1L)
+      a[CodecError] should be thrownBy ValueCodec.uint64AsLong.encode(-1L)
+      val positive = ValueCodec.intCodec.emap[Int](x => Either.cond(x > 0, x, "Expected positive"))(identity)
+      intercept[CodecError](positive.decode(0)).detail shouldBe "Expected positive"
+    }
     "check both boundaries and never narrow silently" in {
       UInt64.from(-1).isLeft shouldBe true
       UInt64.from(UInt64.maxValue + 1).isLeft shouldBe true
@@ -248,6 +255,56 @@ final class CodecSpec extends AnyWordSpec, Matchers:
   }
 
   "Parameter" should {
+    "quote custom text representations inside arrays and tuples" in {
+      final case class Label(value: String)
+      List("Enum8('a' = 1, 'b' = 2)", "Enum16('a' = 300)", "FixedString(2)", "Time", "Time64(6)", "DateTime", "DateTime64(3)").foreach { name =>
+        given Parameter[Label] = Parameter.custom(DataType.parse(name))(_.value)
+        summon[Parameter[Vector[Label]]].render(Vector(Label("a"), Label("b"))) shouldBe "['a','b']"
+        summon[Parameter[(Label, Int)]].render((Label("a'b"), 2)) shouldBe "('a\\'b',2)"
+      }
+    }
+
+    "keep primitive and composite parameter elements consistent in tuples and arrays" in {
+      def check[A](value: A, expected: String)(using Parameter[A]): org.scalatest.Assertion =
+        summon[Parameter[Vector[A]]].render(Vector(value)) shouldBe s"[$expected]"
+        summon[Parameter[(Int, A)]].render((1, value)) shouldBe s"(1,$expected)"
+      check(1.toByte, "1")
+      check(1.toShort, "1")
+      check(1, "1")
+      check(1L, "1")
+      check(BigInt(1), "1")
+      check(UInt8(1), "1")
+      check(UInt16(1), "1")
+      check(UInt32(1), "1")
+      check(UInt64(1), "1")
+      check(UInt128(BigInt(1)), "1")
+      check(UInt256(BigInt(1)), "1")
+      check(true, "true")
+      check(1.5f, "1.5")
+      check(1.5, "1.5")
+      check(BigDecimal("1.5"), "1.500000000000")
+      check("a'b", "'a\\'b'")
+      check(Bytes(Array[Byte](-1)), "'\\xFF'")
+      check(java.time.Duration.ofMillis(-1500), "'-00:00:01.500000000'")
+      check(Json("""{"a":1}"""), """'{"a":1}'""")
+      check(java.time.LocalDate.EPOCH, "'1970-01-01'")
+      check(java.time.Instant.EPOCH, "'1970-01-01 00:00:00.000000000'")
+      val uuid                                                                              = java.util.UUID.randomUUID()
+      check(uuid, s"'$uuid'")
+      val v4                                                                                = java.net.InetAddress.getByName("127.0.0.1").asInstanceOf[java.net.Inet4Address]
+      val v6                                                                                = java.net.InetAddress.getByName("::1").asInstanceOf[java.net.Inet6Address]
+      check(v4, "'127.0.0.1'")
+      check(v6, s"'${v6.getHostAddress}'")
+      check(Option.empty[Int], "NULL")
+      check(Option("a"), "'a'")
+      check(Vector(1), "[1]")
+      check(Seq("a"), "['a']")
+      check(List(2), "[2]")
+      check(Set(3), "[3]")
+      check(Map("x" -> 1), "{'x':1}")
+      check((1, "b"), "(1,'b')")
+    }
+
     "separate escaped scalar nulls and quoted array elements" in {
       val codec = summon[Parameter[Vector[Option[String]]]]
       codec.render(Vector(Some("a','b"), None, Some("\\N"))) shouldBe "['a\\',\\'b',NULL,'\\\\N']"
@@ -261,6 +318,22 @@ final class CodecSpec extends AnyWordSpec, Matchers:
   }
 
   "BinaryInput" should {
+    "bound column metadata independently of ordinary strings and decode it strictly" in {
+      val out                        = new BinaryOutput(1100000)
+      val name                       = "x" * 1048576
+      out.string(name)
+      def read(limit: Int = 1100000) = new BinaryInput(new ByteArrayInputStream(out.toByteArray), limit).metadata()
+      read() shouldBe name
+      a[CodecError] should be thrownBy read(4096)
+      out.reset()
+      out.unsigned(1048577)
+      a[CodecError] should be thrownBy read()
+      out.reset()
+      out.unsigned(1)
+      out.byte(255)
+      a[CodecError] should be thrownBy read()
+    }
+
     "distinguish an encoded replacement character from malformed bytes" in {
       val text = "abc\uFFFD😀"
       Bytes(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)).utf8 shouldBe text

@@ -20,6 +20,9 @@ If clickhouse4s saves you time, a ⭐ on GitHub helps other Scala developers fin
 Native TCP is the default choice. For deployments behind an HTTP proxy or applications with an existing
 HTTP client, choose Apache HttpClient, http4s or sttp. A query has the same Scala type on all four transports.
 
+> The guides on this branch include unreleased changes for 0.2.0. See the
+> [migration notes](COMPATIBILITY.md#migrating-from-010-to-020) and [changelog](CHANGELOG.md).
+
 ## What you get
 
 * **Typed parameters and fields.** `sql"SELECT ... WHERE path = $path"` binds the value separately.
@@ -29,7 +32,7 @@ HTTP client, choose Apache HttpClient, http4s or sttp. A query has the same Scal
 * **Bounded reads.** Ask for one row, fold a large result or use your runtime's own stream.
 * **Streaming inserts.** Bound each batch by rows and encoded bytes. Check a table once with `prepare` and reuse the writer. A failed write tells you
   whether data may already have reached the server.
-* **Optional Native LZ4 and observation.** Enable [compression](docs/connecting.md#compression)
+* **Compression and observation.** Enable [compression](docs/connecting.md#compression)
   or [record operation outcomes](docs/observing.md) on any runtime.
 
 ## Quick start
@@ -149,7 +152,7 @@ runtime's own resource idiom. See [Runtimes](docs/runtimes.md).
 | `clickhouse4s-http4s` | HTTP over your `http4s` client | the application already runs one |
 | `clickhouse4s-sttp` | HTTP over your `sttp` 4 streaming backend | the application already runs one |
 
-Each client uses one endpoint and one transport. HTTP needs ClickHouse 25.12 or newer. See
+Use one backend or [group equivalent replicas](docs/connecting.md#multiple-hosts). HTTP needs ClickHouse 25.12 or newer. See
 [Connecting](docs/connecting.md) and [HTTP adapters](docs/http.md).
 
 ## Documentation
@@ -188,6 +191,7 @@ Published for `Scala 3.9 LTS` under `now.sendline`:
 | | `clickhouse4s-http-apache`, `clickhouse4s-http4s`, `clickhouse4s-sttp` | the adapters |
 | | `clickhouse4s-http-fs2` | the fs2 response bridge for http4s and sttp |
 | runtime | `clickhouse4s-cats`, `clickhouse4s-zio`, `clickhouse4s-kyo`, `clickhouse4s-rapid` | `ClickHouseClientResource` and the stream instances |
+| integrations (unreleased) | `clickhouse4s-logging4s`, `clickhouse4s-metrics4s`, `clickhouse4s-opentelemetry` | [observers and trace propagation](docs/observing.md) |
 | testkit | `clickhouse4s-testkit` | a scripted Native server and runtime checks |
 | | `clickhouse4s-http-testkit` | the contract checks for an HTTP adapter |
 
@@ -233,7 +237,7 @@ can leave an insert outcome unknown. [Roadmap](ROADMAP.md) lists the gaps.
 * **[Crobox clickhouse-scala-client](https://github.com/crobox/clickhouse-scala-client)** is built on Pekko HTTP and
   has cluster balancing, host health checks, retries and a SQL DSL. If you run Pekko and need several hosts, choose it.
 * **`clickhouse4s`** gives you Native TCP, derived rows checked against the result header, a choice of four runtimes
-  and an honest answer about what a failed insert may have written. It talks to one endpoint and never retries a write.
+  and an honest answer about what a failed insert may have written. Direct writes make one attempt. [Buffered writes](docs/inserts.md#buffer-events) have an explicit retry policy.
 
 ## Adopters
 

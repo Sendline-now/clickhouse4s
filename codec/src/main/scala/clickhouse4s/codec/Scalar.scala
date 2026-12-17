@@ -8,45 +8,47 @@ import scala.compiletime.asMatchable
 
 private[clickhouse4s] object Scalar:
   def read(in: BinaryInput, t: DataType, stringLimit: Int): Any = t match
-    case DataType.Time                    => Numbers.duration(in.int().toLong, 0)
-    case DataType.Time64(p)               => Numbers.duration(in.long(), p)
-    case DataType.JSON                    => in.payload(stringLimit)
-    case DataType.Bool                    => in.bool()
-    case DataType.UInt8                   => in.byte().toShort
-    case DataType.UInt16                  => in.short()
-    case DataType.UInt32                  => in.int().toLong & 0xffffffffL
-    case DataType.UInt64 | DataType.Int64 => in.long()
-    case DataType.Int8                    => in.byte().toByte
-    case DataType.Int16                   => in.short().toShort
-    case DataType.Int32                   => in.int()
-    case DataType.UInt128                 => Numbers.integer(in, 16, unsigned = true)
-    case DataType.UInt256                 => Numbers.integer(in, 32, unsigned = true)
-    case DataType.Int128                  => Numbers.integer(in, 16)
-    case DataType.Int256                  => Numbers.integer(in, 32)
-    case DataType.Float32                 => java.lang.Float.intBitsToFloat(in.int())
-    case DataType.Float64                 => java.lang.Double.longBitsToDouble(in.long())
-    case DataType.UUID                    => new UUID(in.long(), in.long())
-    case DataType.Date                    => LocalDate.ofEpochDay(in.short().toLong)
-    case DataType.Date32                  => LocalDate.ofEpochDay(in.int().toLong)
-    case DataType.DateTime(_)             => Instant.ofEpochSecond(in.int().toLong & 0xffffffffL)
-    case DataType.DateTime64(p, _)        => Numbers.instant(in.long(), p)
-    case DataType.Decimal(p, scale)       => Numbers.decimal(in, p, scale)
-    case DataType.IPv4                    =>
+    case DataType.AggregateFunction(name, args) => AggregateState.read(in, name, args, stringLimit)
+    case DataType.Time                          => Numbers.duration(in.int().toLong, 0)
+    case DataType.Time64(p)                     => Numbers.duration(in.long(), p)
+    case DataType.JSON                          => in.payload(stringLimit)
+    case DataType.Bool                          => in.bool()
+    case DataType.UInt8                         => in.byte().toShort
+    case DataType.UInt16                        => in.short()
+    case DataType.UInt32                        => in.int().toLong & 0xffffffffL
+    case DataType.UInt64 | DataType.Int64       => in.long()
+    case DataType.Int8                          => in.byte().toByte
+    case DataType.Int16                         => in.short().toShort
+    case DataType.Int32                         => in.int()
+    case DataType.UInt128                       => Numbers.integer(in, 16, unsigned = true)
+    case DataType.UInt256                       => Numbers.integer(in, 32, unsigned = true)
+    case DataType.Int128                        => Numbers.integer(in, 16)
+    case DataType.Int256                        => Numbers.integer(in, 32)
+    case DataType.Float32                       => java.lang.Float.intBitsToFloat(in.int())
+    case DataType.Float64                       => java.lang.Double.longBitsToDouble(in.long())
+    case DataType.UUID                          => new UUID(in.long(), in.long())
+    case DataType.Date                          => LocalDate.ofEpochDay(in.short().toLong)
+    case DataType.Date32                        => LocalDate.ofEpochDay(in.int().toLong)
+    case DataType.DateTime(_)                   => Instant.ofEpochSecond(in.int().toLong & 0xffffffffL)
+    case DataType.DateTime64(p, _)              => Numbers.instant(in.long(), p)
+    case DataType.Decimal(p, scale)             => Numbers.decimal(in, p, scale)
+    case DataType.IPv4                          =>
       val bits = in.int()
       InetAddress.getByAddress(Array((bits >>> 24).toByte, (bits >>> 16).toByte, (bits >>> 8).toByte, bits.toByte))
-    case DataType.IPv6                    => Inet6Address.getByAddress(null, Array.fill[Byte](16)(in.byte().toByte), -1)
-    case DataType.Enumeration(layout)     => layout.read(in)
-    case DataType.String                  => in.payload(stringLimit)
-    case DataType.FixedString(n)          =>
+    case DataType.IPv6                          => Inet6Address.getByAddress(null, Array.fill[Byte](16)(in.byte().toByte), -1)
+    case DataType.Enumeration(layout)           => layout.read(in)
+    case DataType.String                        => in.payload(stringLimit)
+    case DataType.FixedString(n)                =>
       if n > stringLimit then throw CodecError("FixedString too large")
       in.check(n.toLong)
       new Bytes(Array.fill(n)(in.byte().toByte))
-    case _                                => throw CodecError("Unsupported scalar")
+    case _                                      => throw CodecError("Unsupported scalar")
   end read
 
   def write(out: BinaryOutput, t: DataType, v: Any): Unit =
     if v == null then throw CodecError("Unexpected null")
     t match
+      case DataType.AggregateFunction(_, _)    => out.raw(v.asInstanceOf[Bytes].data)
       case DataType.UInt128 | DataType.UInt256 => Numbers.writeInteger(out, v.asInstanceOf[BigInt], if t == DataType.UInt128 then 16 else 32, unsigned = true)
       case DataType.Int128 | DataType.Int256   => Numbers.writeInteger(out, v.asInstanceOf[BigInt], if t == DataType.Int128 then 16 else 32)
       case DataType.IPv4                       =>

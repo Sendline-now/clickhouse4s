@@ -11,8 +11,8 @@ private[clickhouse4s] final class RowBinary(input: InputStream, limits: RowLimit
   private val in            = new BinaryInput(input, limits.maxBytes)
   private val size          = in.count(limits.maxColumns)
   if size == 0 then throw CodecError("Empty RowBinary header")
-  private val names         = Vector.fill(size)(in.string(4096))
-  val fields: Vector[Field] = names.map(name => Field(name, DataType.parse(in.string(4096))))
+  private val names         = Vector.fill(size)(in.metadata())
+  val fields: Vector[Field] = names.map(name => Field(name, DataType.parse(in.metadata())))
   private val current       = new Array[Any](size)
   private val columns       = Array.tabulate[Int => Any](size)(i => _ => current(i))
   private var remaining     = 0
@@ -52,11 +52,14 @@ private[clickhouse4s] object RowBinary:
     out.unsigned(fields.length.toLong)
     fields.foreach(f => out.string(f.name))
     fields.foreach(f => out.string(f.dataType.sql))
+    var index = 0
     rows.foreach { row =>
       var i = 0
       while i < fields.length do
-        writeValue(out, fields(i).dataType, encoder.field(row, i))
+        try writeValue(out, fields(i).dataType, encoder.field(row, i))
+        catch case e: CodecError => throw WriteError.at(fields(i), index, e)
         i += 1
+      index += 1
     }
 
   private def writeValue(out: BinaryOutput, t: DataType, value: Any): Unit = t.logical match

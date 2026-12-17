@@ -1,6 +1,6 @@
 package clickhouse4s.benchmarks
 
-import java.io.ByteArrayInputStream
+import java.io.InputStream
 
 import org.openjdk.jmh.annotations.*
 
@@ -32,7 +32,7 @@ class BlockBenchmark:
   @Benchmark
   @OperationsPerInvocation(16384)
   def nativeDecode(): Long =
-    val block  = Block.read(new BinaryInput(new ByteArrayInputStream(nativeData), limit))
+    val block  = Block.read(new BinaryInput(new ArraySource(nativeData), limit))
     val bound  = codec.bind(block.fields, identity)
     var result = 0L
     var i      = 0
@@ -45,10 +45,27 @@ class BlockBenchmark:
   @Benchmark
   @OperationsPerInvocation(16384)
   def rowBinaryDecode(): Long =
-    val rows   = new RowBinary(new ByteArrayInputStream(rowData), RowLimits())
+    val rows   = new RowBinary(new ArraySource(rowData), RowLimits())
     val bound  = codec.bind(rows.fields, identity)
     var result = 0L
     while rows.hasNext do
       val hit = rows.read(bound)
       result += hit.id.bits + hit.path.length
     result
+
+private final class ArraySource(data: Array[Byte]) extends InputStream:
+  private var pos          = 0
+  override def read(): Int =
+    if pos == data.length then -1
+    else
+      pos += 1
+      data(pos - 1) & 255
+
+  override def read(dest: Array[Byte], offset: Int, length: Int): Int =
+    if length == 0 then 0
+    else if pos == data.length then -1
+    else
+      val n = length.min(data.length - pos)
+      System.arraycopy(data, pos, dest, offset, n)
+      pos += n
+      n

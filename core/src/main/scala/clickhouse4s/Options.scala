@@ -11,9 +11,49 @@ final case class QueryOptions(
     maxExecutionTime: Option[FiniteDuration] = None,
     maxThreads: Option[Int] = None,
     maxBlockSize: Option[Int] = None,
-    settings: Map[String, String] = Map.empty
+    settings: Map[String, String] = Map.empty,
+    unsafeSettings: Map[String, String] = Map.empty,
+    trace: Option[TraceContext] = None
 ):
+  def this(
+      queryId: Option[UUID],
+      timeout: Option[FiniteDuration],
+      idleTimeout: Option[FiniteDuration],
+      maxExecutionTime: Option[FiniteDuration],
+      maxThreads: Option[Int],
+      maxBlockSize: Option[Int],
+      settings: Map[String, String]
+  ) = this(queryId, timeout, idleTimeout, maxExecutionTime, maxThreads, maxBlockSize, settings, Map.empty, None)
+  @scala.annotation.targetName("copy")
+  @scala.annotation.publicInBinary
+  private[clickhouse4s] def legacyCopy(
+      queryId: Option[UUID],
+      timeout: Option[FiniteDuration],
+      idleTimeout: Option[FiniteDuration],
+      maxExecutionTime: Option[FiniteDuration],
+      maxThreads: Option[Int],
+      maxBlockSize: Option[Int],
+      settings: Map[String, String]
+  ): QueryOptions = copy(queryId, timeout, idleTimeout, maxExecutionTime, maxThreads, maxBlockSize, settings)
+
   override def toString: String = s"QueryOptions($queryId,$timeout,$idleTimeout,$maxExecutionTime,$maxThreads,$maxBlockSize,settings=${settings.size})"
+
+  private[clickhouse4s] def withDefaults(base: QueryOptions): QueryOptions =
+    if base eq QueryOptions.empty then this
+    else
+      copy(
+        timeout = timeout.orElse(base.timeout),
+        idleTimeout = idleTimeout.orElse(base.idleTimeout),
+        maxExecutionTime = maxExecutionTime.orElse(base.maxExecutionTime),
+        maxThreads = maxThreads.orElse(base.maxThreads),
+        maxBlockSize = maxBlockSize.orElse(base.maxBlockSize),
+        settings = base.settings ++ settings,
+        unsafeSettings = base.unsafeSettings ++ unsafeSettings
+      )
+
+  private[clickhouse4s] def validateDefaults(): Unit =
+    require(queryId.isEmpty && trace.isEmpty, "Query IDs and trace context are per request")
+    val _ = wireSettings
 
   private[clickhouse4s] def wireSettings: Vector[(String, String)] =
     require(timeout.forall(_ > Duration.Zero) && idleTimeout.forall(_ > Duration.Zero), "Timeout must be positive")
@@ -32,6 +72,17 @@ final case class QueryOptions(
     }
     settings.foreach { (key, value) =>
       require(QueryOptions.additional.contains(key), "Unsupported or reserved ClickHouse setting")
+      if key == "readonly" then require(value == "1" || value == "2", "Expected readonly mode 1 or 2")
+      if key == "cancel_http_readonly_queries_on_client_close" then require(value == "1", "Expected cancellation enabled")
+      require(value.length <= 4096 && !value.exists(_.isControl), "Invalid ClickHouse setting")
+      result += key -> value
+    }
+    unsafeSettings.foreach { (key, value) =>
+      require(
+        QueryOptions.key.matches(key) && !QueryOptions.reserved(key) && !QueryOptions.additional(key) &&
+          !QueryOptions.prefixes.exists(key.startsWith),
+        "Invalid or reserved ClickHouse setting"
+      )
       require(value.length <= 4096 && !value.exists(_.isControl), "Invalid ClickHouse setting")
       result += key -> value
     }
@@ -39,7 +90,63 @@ final case class QueryOptions(
   end wireSettings
 
 object QueryOptions:
-  private val additional = Set(
+  @scala.annotation.targetName("apply")
+  @scala.annotation.publicInBinary
+  private[clickhouse4s] def legacyApply(
+      queryId: Option[UUID],
+      timeout: Option[FiniteDuration],
+      idleTimeout: Option[FiniteDuration],
+      maxExecutionTime: Option[FiniteDuration],
+      maxThreads: Option[Int],
+      maxBlockSize: Option[Int],
+      settings: Map[String, String]
+  ): QueryOptions = new QueryOptions(queryId, timeout, idleTimeout, maxExecutionTime, maxThreads, maxBlockSize, settings)
+
+  private[clickhouse4s] val empty = QueryOptions()
+  private val key                 = "[a-z][a-z0-9_]{0,127}".r
+  private val prefixes            = List(
+    "param_",
+    "http_",
+    "input_format_",
+    "output_format_",
+    "format_",
+    "session_",
+    "async_insert",
+    "wait_for_async_insert",
+    "insert_deduplication",
+    "send_",
+    "opentelemetry_"
+  )
+  private val reserved            = Set(
+    "query",
+    "query_id",
+    "database",
+    "user",
+    "password",
+    "quota_key",
+    "role",
+    "default_format",
+    "format",
+    "compress",
+    "decompress",
+    "enable_http_compression",
+    "network_compression_method",
+    "wait_end_of_query",
+    "extremes",
+    "max_threads",
+    "max_execution_time",
+    "max_block_size",
+    "insert_deduplicate",
+    "buffer_size",
+    "replace_running_query",
+    "result_overflow_mode",
+    "skip_unavailable_shards",
+    "progress",
+    "stacktrace"
+  )
+  private val additional          = Set(
+    "readonly",
+    "cancel_http_readonly_queries_on_client_close",
     "enable_time_time64_type",
     "max_memory_usage",
     "log_comment",

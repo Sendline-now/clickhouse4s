@@ -1,11 +1,13 @@
 package clickhouse4s.sql
 
 private object SqlGuard:
-  def check(text: String, offsets: Array[Int], unsafe: Boolean): Unit =
+  def check(text: String, offsets: Array[Int], unsafe: Boolean, totals: Boolean = false): Unit =
     var initial                                          = true
+    var afterTotals                                      = false
     var afterWith                                        = false
     var i                                                = 0
     var found                                            = 0
+    def rejectTotals(): Nothing                          = throw clickhouse4s.ProtocolError("WITH TOTALS requires a side result API")
     def reject(): Nothing                                = throw IllegalArgumentException("Invalid SQL fragment or parameter position")
     def skip(delimiter: String, required: Boolean): Unit =
       val end = text.indexOf(delimiter, i)
@@ -22,8 +24,8 @@ private object SqlGuard:
           then throw clickhouse4s.ProtocolError("Session commands USE and SET are unsupported")
           if unsafe then return
           initial = false
-          if afterWith && i - start == 6 && text.regionMatches(true, start, "TOTALS", 0, 6)
-          then throw clickhouse4s.ProtocolError("WITH TOTALS requires a side result API")
+          if afterTotals && !(i - start == 2 && text.regionMatches(true, start, "AS", 0, 2)) then rejectTotals()
+          afterTotals = !totals && afterWith && i - start == 6 && text.regionMatches(true, start, "TOTALS", 0, 6)
           afterWith = i - start == 4 && text.regionMatches(true, start, "WITH", 0, 4)
         case ';'                                        => reject()
         case '#'                                        => skip("\n", false)
@@ -31,6 +33,8 @@ private object SqlGuard:
         case '/' if text.startsWith("*", i)             =>
           i += 1
           skip("*/", true)
+        case c if c.isWhitespace                        => ()
+        case _ if afterTotals                           => rejectTotals()
         case '"' | '\'' | '`'                           =>
           while i < text.length && text(i) != c do i += (if text(i) == '\\' then 2 else 1)
           if i >= text.length then reject()
@@ -48,5 +52,6 @@ private object SqlGuard:
           skip("}", true)
         case _                                          => ()
     end while
+    if afterTotals then rejectTotals()
     if !unsafe && offsets.length != found then reject()
   end check

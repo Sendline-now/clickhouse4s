@@ -70,10 +70,16 @@ private[clickhouse4s] final class BinaryInput(in: InputStream, maxBytes: Int):
     budget -= n
     remaining -= n
     var offset = start
+    if pending >= 0 && n > 0 then
+      bytes(offset) = pending.toByte
+      pending = -1
+      offset += 1
     while offset < start + n do
       val bytesRead = in.read(bytes, offset, start + n - offset)
       if bytesRead <= 0 then throw EOFException("Truncated string")
       offset += bytesRead
+
+  def metadata(): String = string(1024 * 1024)
 
   def string(limit: Int = 8388608): String =
     val bytes = payload(limit)

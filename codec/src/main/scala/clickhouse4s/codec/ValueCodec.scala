@@ -17,6 +17,9 @@ trait ValueEncoder[A]:
 
 trait ValueCodec[A] extends ValueDecoder[A], ValueEncoder[A]:
   self =>
+  final def emap[B](read: A => Either[String, B])(write: B => A): ValueCodec[B] =
+    imap(value => read(value).fold(message => throw CodecError(message), identity))(write)
+
   final def imap[B](read: A => B)(write: B => A): ValueCodec[B] =
     ValueCodec.instance(dataType)(v => read(self.decode(v)), b => self.encode(write(b)))
 
@@ -29,6 +32,20 @@ object ValueCodec:
       write(value)
 
   private def scalar[A](t: DataType): ValueCodec[A] = instance[A](t)(_.asInstanceOf[A], identity)
+
+  inline def derived[A <: scala.reflect.Enum](using m: scala.deriving.Mirror.SumOf[A]): ValueCodec[A] =
+    val names = scala.compiletime.constValueTuple[m.MirroredElemLabels].toArray.map(_.toString)
+    val cases = scala.compiletime.summonAll[Tuple.Map[m.MirroredElemTypes, ValueOf]]
+    enumCodec[A](names, cases.productIterator.map(_.asInstanceOf[ValueOf[A]].value).toVector)
+
+  @scala.annotation.publicInBinary
+  private[codec] def enumCodec[A <: scala.reflect.Enum](names: Array[String], cases: Vector[A]): ValueCodec[A] =
+    val labels = names.iterator.zip(cases).toMap
+    stringCodec.emap[A](text => labels.get(text).toRight("Unknown enum label"))(value => names(value.ordinal))
+
+  given aggregateCodec[S <: String & Singleton](using signature: ValueOf[S]): ValueCodec[AggregateState[S]] =
+    val tpe = DataType.parse(s"AggregateFunction(${signature.value})")
+    instance[AggregateState[S]](tpe)(v => new AggregateState[S](v.asInstanceOf[Bytes]), _.bytes)
 
   given durationCodec: ValueCodec[java.time.Duration]    = scalar(DataType.Time)
   given jsonCodec: ValueCodec[Json]                      = instance[Json](DataType.JSON)(v => Json(stringCodec.decode(v)), _.text)
@@ -67,6 +84,8 @@ object ValueCodec:
   given uint16Codec: ValueCodec[UInt16]                    = scalar(DataType.UInt16)
   given uint32Codec: ValueCodec[UInt32]                    = scalar(DataType.UInt32)
   given uint64Codec: ValueCodec[UInt64]                    = scalar(DataType.UInt64)
+
+  val uint64AsLong: ValueCodec[Long] = uint64Codec.emap(_.toLongExact.left.map(_.detail))(UInt64.apply)
 
   given uint128Codec: ValueCodec[UInt128] = scalar(DataType.UInt128)
   given uint256Codec: ValueCodec[UInt256] = scalar(DataType.UInt256)

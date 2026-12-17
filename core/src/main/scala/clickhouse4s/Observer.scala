@@ -15,7 +15,39 @@ enum Completion:
   case Success, Stopped, Failed
   case WriteFailed(outcome: WriteOutcome)
 
-final case class Observation(operation: Operation, queryId: Option[UUID], completion: Completion, rows: Long, elapsedNanos: Long)
+final case class SessionStats(
+    poolWaitNanos: Long = 0L,
+    inUse: Int = 0,
+    capacity: Int = 0,
+    readRows: Long = 0L,
+    readBytes: Long = 0L,
+    writtenRows: Long = 0L,
+    writtenBytes: Long = 0L
+)
+
+final case class Observation(
+    operation: Operation,
+    queryId: Option[UUID],
+    completion: Completion,
+    rows: Long,
+    elapsedNanos: Long,
+    errorCode: Option[Int] = None,
+    stats: SessionStats = SessionStats()
+):
+  def this(operation: Operation, queryId: Option[UUID], completion: Completion, rows: Long, elapsedNanos: Long) =
+    this(operation, queryId, completion, rows, elapsedNanos, None, SessionStats())
+  @scala.annotation.targetName("copy")
+  @scala.annotation.publicInBinary
+  private[clickhouse4s] def legacyCopy(operation: Operation, queryId: Option[UUID], completion: Completion, rows: Long, elapsedNanos: Long): Observation =
+    copy(operation, queryId, completion, rows, elapsedNanos)
+
+  def poolWaitNanos: Long = stats.poolWaitNanos
+
+object Observation:
+  @scala.annotation.targetName("apply")
+  @scala.annotation.publicInBinary
+  private[clickhouse4s] def legacyApply(operation: Operation, queryId: Option[UUID], completion: Completion, rows: Long, elapsedNanos: Long): Observation =
+    new Observation(operation, queryId, completion, rows, elapsedNanos)
 
 trait Observer:
   def record(event: Observation): Unit
@@ -25,11 +57,12 @@ private final class ObservedPool(pool: ConnectionPool, observer: Observer) exten
   def close(): Unit      = pool.close()
 
 private final class ObservedSession(session: Session, observer: Observer) extends Session:
-  private var started   = 0L
-  private var rows      = 0L
-  private var operation = Operation.Ping
-  private var id        = Option.empty[UUID]
-  private var pending   = false
+  override def stats: SessionStats = session.stats
+  private var started              = 0L
+  private var rows                 = 0L
+  private var operation            = Operation.Ping
+  private var id                   = Option.empty[UUID]
+  private var pending              = false
 
   private def start(op: Operation, queryId: Option[UUID]): Unit =
     operation = op
@@ -37,24 +70,25 @@ private final class ObservedSession(session: Session, observer: Observer) extend
     started = System.nanoTime()
     pending = true
 
-  private def finish(status: Completion): Unit =
+  private def finish(status: Completion, error: Option[Throwable] = None): Unit =
     if pending
     then
       pending = false
-      try observer.record(Observation(operation, id, status, rows, System.nanoTime() - started))
+      val code = error.collect { case e: ServerError => e.code }
+      try observer.record(Observation(operation, id, status, rows, System.nanoTime() - started, code, stats))
       catch case NonFatal(_) => ()
 
   private def attempt[A](f: => A): A =
     try f
     catch
       case e: InsertFailure        =>
-        finish(Completion.WriteFailed(e.outcome))
+        finish(Completion.WriteFailed(e.outcome), Some(e.underlying))
         throw e
       case e: InterruptedException =>
         finish(if operation == Operation.Insert then Completion.WriteFailed(WriteOutcome.Unknown) else Completion.Stopped)
         throw e
       case NonFatal(e)             =>
-        finish(Completion.Failed)
+        finish(Completion.Failed, Some(e))
         throw e
 
   private def run[A](op: Operation, queryId: Option[UUID])(body: => A): A =
@@ -86,6 +120,7 @@ private final class ObservedSession(session: Session, observer: Observer) extend
     start(Operation.Query, queryId)
     val cursor  = attempt(session.query(statement, decoder, naming, options.copy(queryId = queryId)))
     new Cursor[A]:
+      override def totals: Option[A]       = cursor.totals
       def hasNext: Boolean                 =
         val more = attempt(cursor.hasNext)
         if !more then finish(Completion.Success)
@@ -100,5 +135,5 @@ private final class ObservedSession(session: Session, observer: Observer) extend
         chunk
 
   def close(): Unit =
-    try session.close()
-    finally finish(Completion.Stopped)
+    try finish(Completion.Stopped)
+    finally session.close()

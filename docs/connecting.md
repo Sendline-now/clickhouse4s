@@ -33,10 +33,43 @@ val health = ClickHouseClientResource.fromBackend[IO](Native(settings)).use(_.pi
 | `probeAfter` | Zero | Probe on every reuse by default. A positive duration skips probes on younger idle sockets |
 | `maxIdleTime` | 1 minute | Discard a pooled connection this old on checkout |
 | `timeout` | 30 seconds | Default inactivity timeout |
+| `connectTimeout` | `None` | TCP, TLS and Native handshake budget, defaults to `timeout` |
 | `requestTimeout` | 2 minutes | Overall request budget |
 
 For plaintext loopback set **both** `port = 9000` and `tls = false`. A TLS failure ends the
 attempt. The client never switches to plaintext on its own.
+
+Use `trustedCertificates = Vector(root, intermediate)` for a private chain. To present a client
+certificate, supply a client-side Netty context instead. Hostname verification remains enabled.
+
+```scala
+import java.io.File
+import io.netty.handler.ssl.SslContextBuilder
+
+val context = SslContextBuilder.forClient()
+  .trustManager(new File("ca.pem"))
+  .keyManager(new File("client.pem"), new File("client.key"))
+  .build()
+val secure = Native(settings.copy(sslContext = Some(context)))
+```
+
+## Multiple hosts
+
+```scala
+import clickhouse4s.Backend
+import scala.concurrent.duration.*
+
+val cluster = Backend.cluster(
+  Native(settings),
+  Native(settings.copy(host = "db2.example.org"))
+).withProbeTimeout(1.second)
+```
+
+Pass `cluster` to the same client factory. Each node owns a separate pool. Selection starts at
+successive nodes in round-robin order and probes before dispatch. An I/O failure or timeout during
+the probe tries the next node once. An explicit query timeout includes selection. Without it, allow
+one probe timeout per node in addition to the chosen backend's request budget. The operation itself
+runs on one node. Use equivalent replicas with matching schemas and deduplication behaviour.
 
 ## Health and reuse
 
@@ -48,18 +81,27 @@ packet boundary it drains up to 8 MiB within `cancelTimeout` (500 ms by default)
 allows reuse. An interrupted packet, an unfinished upload or a failed drain retires the socket.
 
 For a slow aggregation, adjust the [query budget](queries.md#options). Progress packets refresh the
-inactivity timer. They do not extend the overall deadline.
+inactivity timer while reading rows. The overall deadline stays fixed. After dispatching a command
+or sending the complete insert payload, Native waits for completion until that deadline. A fully
+received server rejection after upload also permits reuse.
 
 ## Compression
 
-Set `compression = clickhouse4s.backend.native.Compression.Lz4` in `NativeSettings` to compress
+Set `compression = clickhouse4s.backend.native.Compression.Lz4` or `Compression.Zstd` in `NativeSettings` to compress
 data blocks in both directions. Compression defaults to `Compression.Off`. The client checks frame
 sizes and checksums before decompression. TLS settings are independent.
+
+For ZSTD on either transport, add the optional runtime dependency to your application.
+
+```scala
+libraryDependencies += "com.github.luben" % "zstd-jni" % "1.5.7-6"
+```
 
 ## Block limits
 
 `NativeSettings.limits` takes `clickhouse4s.codec.native.BlockLimits`. The defaults allow 64 MiB of
 encoded bytes, 256 MiB of estimated decoded storage, 1,048,576 rows, 4,096 columns and 8 MiB per string.
+Column names and type declarations each have a separate 1 MiB limit within the block budget.
 The decoded budget estimates column storage. Application objects and concurrent queries also consume
 heap. Select fewer columns or split large writes before raising limits.
 
