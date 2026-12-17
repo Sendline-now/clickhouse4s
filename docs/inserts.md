@@ -2,6 +2,9 @@
 
 [← back to the README](../README.md) · [all guides](README.md)
 
+For repeated writes to the same table, [prepare once](#prepare-once). By default, each nonempty `values` call
+runs `DESCRIBE TABLE`. A prepared writer reuses that schema until you replace it.
+
 Given `analytics.page_views(path String, visitor UInt64)` and a client in scope, submit a vector with
 one insert.
 
@@ -70,6 +73,59 @@ yield first.submittedRows + second.submittedRows
 Keep the writer inside its client scope. Prepare again after DDL. Native checks the live insert sample
 before sending each batch. HTTP sends column names and types with the payload.
 
+Native can cache `DESCRIBE` for direct writes. Set `schemaCache = Some(SchemaCache(capacity = 256, ttl = 1.minute))`
+in `NativeSettings` and reuse the same `Table` instance. The cache belongs to one pool and defaults
+to off. A sample mismatch fails with `NotSent` and evicts the entry. A sample covers the selected
+columns only. After DDL, prepare again to recheck omitted columns.
+
+## Buffer events
+
+Use one long-lived writer for many producers. The Cats Effect example closes it before the client.
+
+```scala
+import cats.effect.{IO, Resource}
+import scala.concurrent.duration.*
+
+val config = BufferConfig(
+  capacity = 10000,
+  batch = BatchSize(maxRows = 500, maxBytes = 8 * 1024 * 1024),
+  flushInterval = 5.seconds,
+  retryDelays = Vector(1.second, 5.seconds, 15.seconds, 30.seconds, 60.seconds),
+  retryUnknown = false,
+  shutdownTimeout = 10.seconds
+)
+
+val writer = Resource.make(client.insertInto(views).buffered(config))(_.close.void)
+val accepted: IO[Boolean] = writer.use(_.offer(View("/docs", UInt64(42))))
+```
+
+An offer returns `true` when queued. It never waits for space. A full or closed queue rejects the new
+row with `false`. One worker per buffer sends batches by size or age, splitting oversized unsent
+batches. Memory includes queued row references, one active batch and encoding buffers. Keep rows
+immutable. A process crash loses pending rows.
+
+`stats` and the idempotent `close` return `BufferStats`. Client shutdown also drains open buffers.
+When the deadline expires, queued rows fail locally and the worker is interrupted. An outstanding
+attempt can still commit.
+
+| Counter | Rows |
+| --- | --- |
+| `acknowledged` | Server confirmed the batch |
+| `dropped` | Offer rejected, queue full or closed |
+| `failed` | Accepted but unsent or rejected by the server |
+| `unknown` | Delivery uncertain, reconcile before resubmitting |
+| `pending` | Queued or active |
+
+`retries` counts attempts after the initial send. `lastLoss` and `BufferConfig(onLoss = ...)` expose
+the reason, outcome, row count and optional token. Keep the callback fast and thread-safe. It runs
+on the offering, worker or closing thread. Avoid logging the token or raw cause.
+
+The worker generates a fresh query ID per attempt and one stable deduplication token per batch.
+Leave both unset in `InsertOptions`. It retries transient server failures and pre-dispatch transport
+failures. Enable `retryUnknown` only after checking deduplication. On ordinary `MergeTree` set
+`non_replicated_deduplication_window` above zero and size the window to cover your retries.
+A dependent view may already have received rows even on a server error.
+
 ## Set options per batch
 
 ```scala
@@ -95,6 +151,6 @@ before relying on a token. A query ID is useful for tracing.
 
 ## When a write fails
 
-The library never replays an insert. Check [the write outcome](errors.md#write-outcomes) before retrying.
+Direct, prepared and streaming inserts make one attempt per batch. Check [the write outcome](errors.md#write-outcomes) before retrying.
 A prepared writer does not group batches into a transaction. An earlier successful call can remain
 visible when a later call fails.

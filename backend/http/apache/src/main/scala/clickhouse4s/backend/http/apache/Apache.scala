@@ -19,7 +19,7 @@ import clickhouse4s.backend.http.*
 object Apache:
   def owned(tls: Option[SSLContext] = None): ManagedTransport = new ManagedTransport:
     def acquire(settings: HttpSettings): HttpTransport & AutoCloseable =
-      val config  = ConnectionConfig.custom().setConnectTimeout(Timeout.ofMilliseconds(settings.requestTimeout.toMillis.max(1))).build()
+      val config  = ConnectionConfig.custom().setConnectTimeout(Timeout.ofMilliseconds(settings.connectTimeout.getOrElse(settings.requestTimeout).toMillis.max(1))).build()
       val manager = PoolingHttpClientConnectionManagerBuilder
         .create()
         .setMaxConnTotal(settings.maxConcurrent)

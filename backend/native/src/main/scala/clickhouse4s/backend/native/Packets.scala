@@ -4,7 +4,7 @@ import java.util.UUID
 
 import clickhouse4s.sql.Statement
 import clickhouse4s.codec.native.Block
-import clickhouse4s.{ProtocolError, ServerError}
+import clickhouse4s.{ProtocolError, ServerError, TraceContext}
 import clickhouse4s.codec.{BinaryInput, BinaryOutput, Parameter}
 
 private object Packets:
@@ -49,8 +49,8 @@ private object Packets:
     if depth >= 8 then throw ProtocolError("Invalid exception chain")
     val code       = in.int()
     val serverName = in.string(4096)
-    val message    = in.string(1048576)
-    in.string(1048576)
+    val message    = in.payload(1048576).utf8Replacing
+    val _          = in.payload(1048576)
     if in.bool()
     then
       val _ = error(in, id, depth + 1)
@@ -66,7 +66,14 @@ private object Packets:
       case 2 => throw error(socket.in, None)
       case _ => throw ProtocolError("Expected Pong")
 
-  def query(id: UUID, user: String, statement: Statement, settings: Vector[(String, String)], compression: Compression): BinaryOutput =
+  def query(
+      id: UUID,
+      user: String,
+      statement: Statement,
+      settings: Vector[(String, String)],
+      compression: Compression,
+      trace: Option[TraceContext] = None
+  ): BinaryOutput =
     val out     = new BinaryOutput(4194304)
     val queryId = id.toString
     out.unsigned(1)
@@ -83,10 +90,22 @@ private object Packets:
     out.string("")
     out.unsigned(0)
     out.unsigned(0)
-    out.byte(0)
+    trace match
+      case None          => out.byte(0)
+      case Some(context) =>
+        out.byte(1)
+        out.long(java.lang.Long.parseUnsignedLong(context.traceId.substring(16), 16))
+        out.long(java.lang.Long.parseUnsignedLong(context.traceId.substring(0, 16), 16))
+        out.long(java.lang.Long.parseUnsignedLong(context.spanId, 16))
+        out.string(context.state)
+        out.byte(context.flags)
     out.unsigned(0)
     out.unsigned(0)
     out.unsigned(0)
+    if compression == Compression.Zstd then
+      out.string("network_compression_method")
+      out.unsigned(1)
+      out.string("zstd")
     settings.foreach { (key, value) =>
       out.string(key)
       out.unsigned(1)
@@ -95,10 +114,9 @@ private object Packets:
     out.string("")
     out.string("")
     out.unsigned(2)
-    out.unsigned(if compression == Compression.Lz4 then 1 else 0)
+    out.unsigned(if compression != Compression.Off then 1 else 0)
     out.string(statement.text)
     statement.parameters.zipWithIndex.foreach { (value, i) =>
-      if value.length > 1048576 then throw ProtocolError("Parameter too large")
       out.string(s"ch4s$i")
       out.unsigned(2)
       out.string(Parameter.quote(value))
@@ -118,15 +136,20 @@ private object Packets:
     Block.header(raw, 0, 0)
     raw
 
-  private lazy val compressedEnd =
+  private lazy val compressedEnd                          = end(Compression.Lz4)
+  private lazy val zstdEnd                                = end(Compression.Zstd)
+  private def end(compression: Compression): BinaryOutput =
     val out = new BinaryOutput(256)
-    Frames.write(out, empty)
+    Frames.write(out, empty, compression)
     out
 
   def endData(out: BinaryOutput, compression: Compression): Unit =
     out.unsigned(2)
     out.string("")
-    val raw = if compression == Compression.Lz4 then compressedEnd else empty
+    val raw = compression match
+      case Compression.Off  => empty
+      case Compression.Lz4  => compressedEnd
+      case Compression.Zstd => zstdEnd
     out.checkSpace(raw.sizeInBytes)
     out.write(raw.bytes, 0, raw.sizeInBytes)
 
@@ -150,10 +173,13 @@ private object Packets:
           if block.fields.nonEmpty then return Some(block)
         case 2       => throw error(in, Some(id))
         case 3       =>
-          var i = if socket.revision >= 54460 then 6 else 5
-          while i > 0 do
-            in.unsigned()
-            i -= 1
+          socket.readRows += in.unsigned()
+          socket.readBytes += in.unsigned()
+          in.unsigned()
+          socket.writtenRows += in.unsigned()
+          socket.writtenBytes += in.unsigned()
+          if socket.revision >= 54460 then
+            val _ = in.unsigned()
         case 5       => return None
         case 6       =>
           in.unsigned()
@@ -162,7 +188,11 @@ private object Packets:
           in.bool()
           in.unsigned()
           val _ = in.bool()
-        case 7       => throw ProtocolError("WITH TOTALS requires a side result API")
+        case 7       =>
+          if !socket.allowTotals then throw ProtocolError("Use withTotals to read totals")
+          in.string(4096)
+          if socket.totals.isDefined then throw ProtocolError("Duplicate totals")
+          socket.totals = Some(read(socket))
         case 8       => throw ProtocolError("Extremes require a side result API")
         case 10 | 14 =>
           in.string(4096)

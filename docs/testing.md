@@ -56,8 +56,16 @@ Additional ScalaTest options enable checks against externally managed servers.
 | `-DreadUser=reader` | Run `SELECT 1` through all transports with an existing readonly account |
 | `-DtlsPort26.3=19303 -Dcert26.3=/path/to/cert.pem` | Check Native TLS with a public certificate for the loopback address. Repeat with suffix `26.8` |
 | `-DhttpsPort26.3=18303 -Dcert26.3=/path/to/cert.pem` | Verify Apache HTTPS with a local self-signed server certificate for 127.0.0.1. Repeat for 26.8 |
+| `-DtestCluster=local_test` | Run distributed DDL against a dedicated test cluster with this name on both versions |
+| `-DmtlsPort=19443 -DmtlsDir=/path/to/certs` | Verify Native client authentication with `ca.pem`, `client.pem` and `client.key` against a server requiring mTLS. Use a server certificate valid for 127.0.0.1 only |
 | `-DlegacyPort=18205` | Expect a protocol failure from a local 25.8 HTTP endpoint |
 | `-DstreamRows=10000000` | Count ten million streamed rows on each transport in Cats Effect |
+
+Use `-z Features` for totals, replica selection, aggregate states, compression, options, observations and buffered inserts.
+
+Use `-z Patch` to check command results, silent inserts, binary exceptions, long types, custom
+parameters and cancellation. The suite checks `system.processes` for its own query IDs and uses
+`KILL QUERY` only against a query started by the test. The DDL scenario needs `testCluster`.
 
 Use `-z Release` with the integration command to select the streaming, LZ4, new type, HTTPS and
 late sttp failure scenarios. The HTTPS case needs the matching certificate and port options.

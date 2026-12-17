@@ -40,6 +40,111 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
     }
 
   "Native packet loop" should {
+    "reuse a cached description and invalidate it before submitting a mismatched sample" in {
+      def upload(remote: NativePeer): Unit =
+        remote.request()
+        remote.data("n", "Int64", None)
+        require(remote.in.unsigned() == 2L && remote.in.string().isEmpty)
+        require(Block.read(remote.in).rows == 1)
+        remote.endData()
+        remote.end()
+      NativePeer.serve(
+        remote => {
+          remote.describe()
+          upload(remote)
+          remote.ping()
+          upload(remote)
+          remote.ping()
+          remote.request()
+          remote.data("n", "Int32", None)
+          remote.expectClosed()
+        },
+        remote => {
+          remote.describe()
+          upload(remote)
+        }
+      ) { port =>
+        val settings = NativeSettings("127.0.0.1", port, tls = false, poolSize = 1, schemaCache = Some(SchemaCache()))
+        Using.resource(Native(settings).open()) { pool =>
+          val table   = Table[NumberRow]("events")
+          def write() = Using.resource(pool.session())(_.insert(table, Vector(NumberRow(1L))))
+          write().submittedRows shouldBe 1
+          write().submittedRows shouldBe 1
+          intercept[InsertFailure](write()).outcome shouldBe WriteOutcome.NotSent
+          write().submittedRows shouldBe 1
+        }
+      }
+    }
+
+    "attribute timestamps inside arrays to the containing row" in {
+      final case class Event(times: Vector[java.time.Instant]) derives RowEncoder
+      val fields = Vector(Field("times", DataType.Array(DataType.DateTime64(3, None))))
+      val rows   = Vector(Event(Vector.empty), Event(Vector(java.time.Instant.EPOCH, java.time.Instant.ofEpochSecond(1, 1))), Event(Vector.empty))
+      val error  = intercept[CodecError](Block.write(new BinaryOutput(1024), fields, summon[RowEncoder[Event]], rows))
+      error.detail should include("Column times, row 2")
+      error.detail should include("truncateInstant(3)")
+    }
+
+    "drain command rows across a silent interval and propagate a late failure" in {
+      peer(54460) { remote =>
+        remote.request()
+        remote.data("n", "Int64", None)
+        Thread.sleep(400)
+        remote.data("n", "Int64", Some(1L))
+        remote.error(42)
+      } { session =>
+        val options = QueryOptions(idleTimeout = Some(150.millis), timeout = Some(3.seconds))
+        intercept[ServerError](session.execute(sql"CHECK TABLE events".render, options)).code shouldBe 42
+      }
+    }
+
+    "apply the idle timeout while waiting for query rows" in {
+      peer(54460) { remote =>
+        remote.request()
+        remote.cancel()
+        remote.expectClosed()
+      } { session =>
+        val options = QueryOptions(idleTimeout = Some(200.millis), timeout = Some(4.seconds))
+        val cursor  = session.query(sql"SELECT 1".render, summon[RowDecoder[Long]], FieldNaming.exact, options)
+        a[java.util.concurrent.TimeoutException] should be thrownBy cursor.hasNext
+      }
+    }
+
+    "reuse the socket after a complete insert rejection with binary error text" in {
+      NativePeer.serve({ remote =>
+        remote.describe()
+        remote.request()
+        remote.data("n", "Int64", None)
+        require(remote.in.unsigned() == 2L && remote.in.string().isEmpty)
+        require(Block.read(remote.in).rows == 1)
+        remote.endData()
+        Thread.sleep(400)
+        remote.out.unsigned(2)
+        remote.out.int(469)
+        remote.out.string("DB::Exception")
+        remote.out.unsigned(2)
+        remote.out.byte(255)
+        remote.out.byte(254)
+        remote.out.unsigned(1)
+        remote.out.byte(255)
+        remote.out.byte(0)
+        remote.flush()
+        remote.ping()
+      }) { port =>
+        Using.resource(Native(NativeSettings("127.0.0.1", port, tls = false, poolSize = 1)).open()) { pool =>
+          val opts    = InsertOptions(QueryOptions(idleTimeout = Some(200.millis), timeout = Some(3.seconds)))
+          val failure = intercept[InsertFailure] {
+            Using.resource(pool.session())(_.insert(Table[NumberRow]("events"), Vector(NumberRow(1L)), opts))
+          }
+          failure.outcome shouldBe WriteOutcome.ServerFailed
+          val server  = failure.underlying.asInstanceOf[ServerError]
+          server.code shouldBe 469
+          server.serverMessage shouldBe "\uFFFD\uFFFD"
+          Using.resource(pool.session())(_.ping(2.seconds))
+        }
+      }
+    }
+
     "check LZ4 frame checksums and both byte limits" in {
       val raw                                                    = new BinaryOutput(1100000)
       raw.raw(Array.tabulate[Byte](1050000)(i => (i % 71).toByte))

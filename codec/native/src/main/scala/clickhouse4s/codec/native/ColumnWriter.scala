@@ -9,6 +9,8 @@ import scala.collection.mutable
 import clickhouse4s.codec.*
 
 private object ColumnWriter:
+  final class InvalidRow(val index: Int, val dataType: DataType, val error: CodecError) extends scala.util.control.NoStackTrace
+
   def prefix(out: BinaryOutput, t: DataType): Unit = t match
     case DataType.NamedTuple(_) | DataType.Nested(_) => prefix(out, t.logical)
     case DataType.JSON                               => out.long(1L)
@@ -34,9 +36,10 @@ private object ColumnWriter:
       values.foreach(v => out.byte(if v == null then 1 else 0))
       write(limits, out, inner, n, i => if values(i) == null then default(inner) else values(i))
     case DataType.Array(inner)                       =>
-      val items  = Vector.newBuilder[Any]
-      var count  = 0
-      var i      = 0
+      val offsets = out.sizeInBytes
+      val items   = Vector.newBuilder[Any]
+      var count   = 0
+      var i       = 0
       while i < n do
         val vector = get(i).asInstanceOf[Vector[Any]]
         if vector.length > limits.maxBytes - count || (count.toLong + vector.length) * 8 > limits.maxDecodedBytes then throw CodecError("Too many array elements")
@@ -44,13 +47,20 @@ private object ColumnWriter:
         items ++= vector
         out.long(count.toLong)
         i += 1
-      val values = items.result()
-      write(limits, out, inner, count, values.apply)
+      val values  = items.result()
+      try write(limits, out, inner, count, values.apply)
+      catch
+        case failure: InvalidRow =>
+          val bytes = java.nio.ByteBuffer.wrap(out.bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+          var row   = 0
+          while row < n && bytes.getLong(offsets + 8 * row) <= failure.index do row += 1
+          throw new InvalidRow(row, failure.dataType, failure.error)
     case DataType.LowCardinality(inner)              => if n > 0 then dictionary(out, inner, n, get)
     case _                                           =>
       var i = 0
       while i < n do
-        Scalar.write(out, t, get(i))
+        try Scalar.write(out, t, get(i))
+        catch case e: CodecError => throw new InvalidRow(i, t, e)
         i += 1
   end write
 
@@ -95,7 +105,10 @@ private object ColumnWriter:
     out.long(0x600L | width.toLong)
     out.long(count.toLong)
     if nullable then Scalar.write(out, actual, empty)
-    dict.keysIterator.foreach(v => Scalar.write(out, actual, v))
+    dict.keysIterator.foreach { value =>
+      try Scalar.write(out, actual, value)
+      catch case e: CodecError => throw new InvalidRow(keys.indexOf(dict(value)).max(0), actual, e)
+    }
     out.long(n.toLong)
     keys.foreach { key =>
       if width == 0 then out.byte(key)

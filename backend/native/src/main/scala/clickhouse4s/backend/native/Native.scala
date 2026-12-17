@@ -8,14 +8,17 @@ import java.util.concurrent.locks.ReentrantLock
 import scala.concurrent.duration.*
 
 import io.netty.channel.nio.NioIoHandler
-import io.netty.handler.ssl.SslContextBuilder
+import io.netty.handler.ssl.{SslContext, SslContextBuilder}
 import io.netty.channel.MultiThreadIoEventLoopGroup
 
 import clickhouse4s.codec.native.BlockLimits
-import clickhouse4s.{Backend, ConnectionPool, Secret, Session}
+import clickhouse4s.{Backend, ConnectionPool, QueryOptions, Secret, Session}
 
 enum Compression:
-  case Off, Lz4
+  case Off, Lz4, Zstd
+
+final case class SchemaCache(capacity: Int = 256, ttl: FiniteDuration = 1.minute):
+  require(capacity > 0 && ttl > Duration.Zero)
 
 final case class NativeSettings(
     host: String,
@@ -32,28 +35,139 @@ final case class NativeSettings(
     limits: BlockLimits = BlockLimits(),
     probeAfter: FiniteDuration = Duration.Zero,
     compression: Compression = Compression.Off,
-    cancelTimeout: FiniteDuration = 500.millis
+    cancelTimeout: FiniteDuration = 500.millis,
+    connectTimeout: Option[FiniteDuration] = None,
+    defaults: QueryOptions = QueryOptions.empty,
+    trustedCertificates: Vector[X509Certificate] = Vector.empty,
+    sslContext: Option[SslContext] = None,
+    schemaCache: Option[SchemaCache] = None
 ):
+  def this(
+      host: String,
+      port: Int,
+      database: String,
+      user: String,
+      password: Secret,
+      tls: Boolean,
+      poolSize: Int,
+      timeout: FiniteDuration,
+      trustedCertificate: Option[X509Certificate],
+      requestTimeout: FiniteDuration,
+      maxIdleTime: FiniteDuration,
+      limits: BlockLimits,
+      probeAfter: FiniteDuration,
+      compression: Compression,
+      cancelTimeout: FiniteDuration
+  ) = this(
+    host,
+    port,
+    database,
+    user,
+    password,
+    tls,
+    poolSize,
+    timeout,
+    trustedCertificate,
+    requestTimeout,
+    maxIdleTime,
+    limits,
+    probeAfter,
+    compression,
+    cancelTimeout,
+    None,
+    QueryOptions.empty,
+    Vector.empty,
+    None,
+    None
+  )
+  @scala.annotation.targetName("copy")
+  @scala.annotation.publicInBinary
+  private[clickhouse4s] def legacyCopy(
+      host: String,
+      port: Int,
+      database: String,
+      user: String,
+      password: Secret,
+      tls: Boolean,
+      poolSize: Int,
+      timeout: FiniteDuration,
+      trustedCertificate: Option[X509Certificate],
+      requestTimeout: FiniteDuration,
+      maxIdleTime: FiniteDuration,
+      limits: BlockLimits,
+      probeAfter: FiniteDuration,
+      compression: Compression,
+      cancelTimeout: FiniteDuration
+  ): NativeSettings =
+    copy(host, port, database, user, password, tls, poolSize, timeout, trustedCertificate, requestTimeout, maxIdleTime, limits, probeAfter, compression, cancelTimeout)
+
   require(cancelTimeout > Duration.Zero)
   require(probeAfter >= Duration.Zero && requestTimeout > Duration.Zero && maxIdleTime > Duration.Zero)
-  require(tls || trustedCertificate.isEmpty)
+  defaults.validateDefaults()
+  if compression == Compression.Zstd then clickhouse4s.codec.ZstdCodec.checkAvailable()
+  require(connectTimeout.forall(t => t.toMillis > 0 && t.toMillis <= Int.MaxValue))
+  require(tls || trustedCertificate.isEmpty && trustedCertificates.isEmpty && sslContext.isEmpty)
+  require(sslContext.forall(_.isClient) && (sslContext.isEmpty || trustedCertificate.isEmpty && trustedCertificates.isEmpty))
   require(host.nonEmpty && port > 0 && port <= 65535 && poolSize > 0 && poolSize <= 4096)
   require(timeout.toMillis > 0 && timeout.toMillis <= Int.MaxValue)
   override def toString: String = s"NativeSettings($host,$port,tls=$tls,poolSize=$poolSize)"
+
+object NativeSettings:
+  @scala.annotation.targetName("apply")
+  @scala.annotation.publicInBinary
+  private[clickhouse4s] def legacyApply(
+      host: String,
+      port: Int,
+      database: String,
+      user: String,
+      password: Secret,
+      tls: Boolean,
+      poolSize: Int,
+      timeout: FiniteDuration,
+      trustedCertificate: Option[X509Certificate],
+      requestTimeout: FiniteDuration,
+      maxIdleTime: FiniteDuration,
+      limits: BlockLimits,
+      probeAfter: FiniteDuration,
+      compression: Compression,
+      cancelTimeout: FiniteDuration
+  ): NativeSettings = new NativeSettings(
+    host,
+    port,
+    database,
+    user,
+    password,
+    tls,
+    poolSize,
+    timeout,
+    trustedCertificate,
+    requestTimeout,
+    maxIdleTime,
+    limits,
+    probeAfter,
+    compression,
+    cancelTimeout
+  )
 
 final class Native(settings: NativeSettings) extends Backend:
   private[clickhouse4s] def open(): ConnectionPool = new NativePool(settings)
 
 private final class Slot:
+  var inUse                        = 0
   var idleSince: Long              = 0L
   var socket: Option[NativeSocket] = None
 
 private final class NativePool(val settings: NativeSettings) extends ConnectionPool:
   val tls                      = Option.when(settings.tls) {
-    val builder = SslContextBuilder.forClient().endpointIdentificationAlgorithm("HTTPS")
-    settings.trustedCertificate.foreach(cert => builder.trustManager(cert))
-    builder.build()
+    settings.sslContext.getOrElse {
+      val builder = SslContextBuilder.forClient().endpointIdentificationAlgorithm("HTTPS")
+      val chain   = settings.trustedCertificate.toVector ++ settings.trustedCertificates
+      if chain.nonEmpty then
+        val _ = builder.trustManager(chain*)
+      builder.build()
+    }
   }
+  val schemas                  = settings.schemaCache.map(new SchemaStore(_))
   val group                    = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory())
   private val lock             = new ReentrantLock(true)
   private val available        = lock.newCondition()
@@ -77,6 +191,7 @@ private final class NativePool(val settings: NativeSettings) extends ConnectionP
         then throw TimeoutException("Native pool timeout")
       ensureOpen()
       free -= 1
+      slots(free).inUse = slots.length - free
       slots(free)
     finally lock.unlock()
 
@@ -100,3 +215,21 @@ private final class NativePool(val settings: NativeSettings) extends ConnectionP
       available.signalAll()
     finally lock.unlock()
     val _ = group.shutdownGracefully(0L, 2L, TimeUnit.SECONDS).syncUninterruptibly()
+
+private final class SchemaStore(config: SchemaCache):
+  import clickhouse4s.Table
+  import clickhouse4s.codec.Field
+
+  private val cache                                        = scala.collection.mutable.LinkedHashMap.empty[Table[?], (Deadline, Vector[Field])]
+  def get(table: Table[?]): Option[Vector[Field]]          = synchronized {
+    cache.get(table).collect { case (expiry, fields) if expiry.hasTimeLeft() => fields }
+  }
+  def update(table: Table[?], fields: Vector[Field]): Unit = synchronized {
+    cache.remove(table)
+    if cache.size >= config.capacity then
+      val _ = cache.remove(cache.head._1)
+    cache.update(table, config.ttl.fromNow -> fields)
+  }
+  def forget(table: Table[?]): Unit                        = synchronized {
+    val _ = cache.remove(table)
+  }

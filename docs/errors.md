@@ -23,7 +23,7 @@ val result = client.query[Int](sql"SELECT toInt32(1)").one.onError {
 | `ServerError` | `code` and `queryId` identify the server failure and request |
 | `clickhouse4s.codec.CodecError` | Column names, nullability, type widths and precision |
 | `CardinalityError` | The row count requested by `one`, `option` or `collectAtMost` |
-| `ProtocolError` | A missing header, unexpected packet or unsupported result such as totals |
+| `ProtocolError` | A missing header, unexpected packet or unsupported result such as extremes |
 | `IllegalArgumentException` | Invalid options or rejected SQL fragments |
 | `java.util.concurrent.TimeoutException` | Request budget, inactivity and pool contention |
 | `java.io.IOException` | Transport interruption or an unexpected HTTP status |
@@ -42,12 +42,15 @@ When a batch fails, inspect `InsertFailure.queryId`, `outcome` and `underlying`.
 | `ServerFailed` | The server reported an error after dispatch | Check for partial writes, including dependent views |
 | `Unknown` | The acknowledgement is missing or unusable | Reconcile the logical batch against stored data |
 
-Neither a reported error nor a lost connection guarantees rollback. The client never retries the batch.
+Neither a reported error nor a lost connection guarantees rollback. Direct writes never replay a batch. [Buffered inserts](inserts.md#buffer-events) have a separate retry policy.
 See [Insert options](inserts.md#set-options-per-batch) for query IDs and deduplication tokens.
 
 ## What is safe to log
 
-`ServerError.getMessage` and `toString` omit server text. `serverName` and `serverMessage` can include
-sensitive details. HTTP extracts the exception name when supplied by the server. The message can
+`ServerError.getMessage` includes a known symbolic name such as `UNKNOWN_TABLE`. `codeName` is
+empty for unknown codes. `isTransient` identifies resource pressure and temporary availability
+failures. Reconcile writes separately. `getMessage` and `toString` omit server text. `serverName` and `serverMessage` can include
+sensitive details. Invalid UTF-8 in a server message becomes the replacement character. A Native
+insert rejected by the server still reports `ServerFailed` after the payload was sent. HTTP extracts the exception name when supplied by the server. The message can
 still vary between versions. Transport failures hide the raw request URI and underlying exception. Inspect them only in a trusted context. Avoid logging
 cause chains, SQL bindings, HTTP URLs, credentials and tokens. See [Security](../SECURITY.md).

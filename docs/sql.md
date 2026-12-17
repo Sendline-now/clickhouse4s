@@ -21,7 +21,11 @@ val count = sql"SELECT count() FROM $views WHERE $where"
 
 Run `client.query[UInt64](count).one`. The column selector translates `pagePath` to `page_path`.
 A missing case class field or `path.equalTo(42)` fails to compile. Use `isNull` or `isNotNull` for
-optional columns. The server checks table existence and SQL syntax.
+optional columns. Other predicates include `notEqualTo`, `<`, `<=`, `>`, `>=`, `between` and `in`.
+
+```scala
+val pages = Sql.or(path.in(Seq("/", "/docs")), path.between("/guide", "/help"))
+```
 
 ## What interpolation does
 
@@ -45,6 +49,8 @@ hexadecimal escapes, up to 256 KiB per value. Nullable arrays are unsupported. G
 
 | Scala | Default ClickHouse parameter | Override |
 | --- | --- | --- |
+| `java.time.Duration` | `Time64(9)` | `Parameter.duration(p)`, enable `enable_time_time64_type` on the server |
+| `Json` | `JSON` | JSON text |
 | `LocalDate` | `Date32` | Years 1900 through 2299 |
 | `Instant` | `DateTime64(9, 'UTC')` | `Parameter.instant(p)` |
 | `BigDecimal` | `Decimal(38,12)` | `Parameter.decimal(precision, scale)` |
@@ -63,7 +69,9 @@ Conversions that would lose precision fail. For a domain type, adapt the underly
 
 Write one statement without a trailing semicolon. Leave interpolations outside quotes and comments.
 The guard rejects manual parameter braces and map literals such as `{'a': 1}`. Use `map('a', 1)`.
-`USE` and `SET` are rejected to protect pooled sessions. `WITH TOTALS` is unsupported. A statement can have at most 1,024 bindings.
+`USE` and `SET` are rejected to protect pooled sessions. Use [`withTotals`](queries.md#totals) for `WITH TOTALS`. A statement can have at most 1,024 bindings.
+Each rendered parameter, including escapes and collection delimiters, is limited to 1,048,576 UTF-16
+code units. Both transports reject a larger value with `IllegalArgumentException` before dispatch.
 
 `Sql.unsafeRaw` bypasses placeholder validation for the entire composed statement. The session command check still applies. Keep user input out of raw
 fragments, including sort directions. Choose between fixed fragments such as `sql"ASC"` and `sql"DESC"`.

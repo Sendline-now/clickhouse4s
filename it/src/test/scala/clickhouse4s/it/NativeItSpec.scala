@@ -32,7 +32,7 @@ import clickhouse4s.backend.http.sttp.Sttp
 import clickhouse4s.backend.http.fs2.Fs2Body
 import clickhouse4s.backend.http.apache.Apache
 import clickhouse4s.backend.http.http4s.Http4s
-import clickhouse4s.backend.http.{Http, HttpSettings}
+import clickhouse4s.backend.http.{Http, HttpSettings, HttpCompression}
 import clickhouse4s.runtime.cats.ClickHouseClientResource
 import clickhouse4s.backend.native.{Compression, Native, NativeSettings}
 
@@ -41,6 +41,19 @@ import clickhouse4s.runtime.zio.ZioInstances.given
 import clickhouse4s.runtime.cats.CatsInstances.given
 import clickhouse4s.runtime.rapid.RapidInstances.given
 
+private enum Status derives ValueCodec:
+  case Open, Closed
+private final case class States(
+    c: AggregateState["count"],
+    s: AggregateState["sum, UInt64"],
+    a: AggregateState["avg, UInt64"],
+    m: AggregateState["min, UInt64"],
+    u: AggregateState["uniqExact, UInt64"]
+) derives RowCodec
+private final case class Action(status: Status, at: Instant) derives RowCodec
+private final case class Grouped(k: Int, n: UInt64) derives RowDecoder
+private final case class BinaryValue(value: Bytes) derives RowEncoder
+private final case class EnumValue(value: String) derives RowCodec
 private final case class Details(pair: (Int, String), items: Vector[(Int, String)], elapsed: java.time.Duration, precise: java.time.Duration, doc: Json) derives RowCodec
 
 private final case class Extended(
@@ -94,6 +107,31 @@ final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
   override protected def afterAll(config: ConfigMap): Unit =
     try servers.foreach(_.stop())
     finally super.afterAll(config)
+
+  "Native mutual TLS" should {
+    "present the configured client certificate and still check the server hostname" in {
+      configMap.get("mtlsPort") match
+        case None       => cancel("Set mtlsPort and mtlsDir to test client authentication")
+        case Some(port) =>
+          val dir                            = Path.of(configMap("mtlsDir").toString)
+          val ca                             = dir.resolve("ca.pem")
+          val cert                           = Using.resource(Files.newInputStream(ca))(stream => CertificateFactory.getInstance("X.509").generateCertificate(stream).asInstanceOf[X509Certificate])
+          val context                        = io.netty.handler.ssl.SslContextBuilder
+            .forClient()
+            .trustManager(cert)
+            .keyManager(dir.resolve("client.pem").toFile, dir.resolve("client.key").toFile)
+            .build()
+          val tcp                            = NativeSettings("127.0.0.1", port.toString.toInt, connectTimeout = Some(4.seconds))
+          def ping(settings: NativeSettings) = ClickHouseClientResource.fromBackend[IO](Native(settings)).use(_.pingOrRaise())
+          for
+            missing <- ping(tcp.copy(trustedCertificates = Vector(cert))).attempt
+            wrong   <- ping(tcp.copy(host = "localhost", sslContext = Some(context))).attempt
+            _       <- ping(tcp.copy(sslContext = Some(context)))
+          yield
+            missing.isLeft shouldBe true
+            wrong.isLeft shouldBe true
+    }
+  }
 
   versions.foreach { (line, _) =>
     def resource = ClickHouseClientResource.fromBackend[IO](Native(endpoints(line)))
@@ -457,6 +495,270 @@ final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
                     ).guarantee(client.execute(sql"DROP TABLE $table").void)
         yield result
       }
+
+    def regressions(backend: Backend): IO[org.scalatest.Assertion] =
+      val suffix             = UUID.randomUUID().toString.replace("-", "")
+      val binary             = Table[BinaryValue]("binary_" + suffix)
+      val enums              = Table[EnumValue]("enums_" + suffix)
+      val view               = Table[EnumValue]("waited_" + suffix)
+      val labels             = (1 to 300).map(i => s"'long_enum_label_$i' = $i").mkString(", ")
+      val enumType           = Sql.unsafeRaw(s"Enum16($labels)")
+      val row                = EnumValue("long_enum_label_300")
+      val quiet              = QueryOptions(timeout = Some(5.seconds), idleTimeout = Some(200.millis))
+      val bad                = BinaryValue(Bytes(Array[Byte](-1, -2)))
+      final case class Label(value: String)
+      given Parameter[Label] = Parameter.custom(DataType.parse("Enum8('a' = 1, 'b' = 2)"))(_.value)
+      val values             = Vector(Label("a"), Label("b"))
+      val pair               = (Label("b"), 7)
+      ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+        for
+          error    <- client.query[Int](sql"SELECT toInt32(concat(unhex('ff'), 'abc'))").one.attempt
+          _        <- IO(require(error.left.toOption.get.asInstanceOf[ServerError].code == 6))
+          cte      <- client.query[UInt8](sql"WITH totals AS (SELECT 1 AS x) SELECT x FROM totals").one
+          array    <- client.query[Vector[String]](sql"SELECT $values").one
+          tuple    <- client.query[(String, Int)](sql"SELECT $pair").one
+          _        <- client.execute(sql"SELECT sleep(0.45)", quiet)
+          _        <- client.execute(sql"CREATE TABLE $binary (value String, CONSTRAINT ascii CHECK isValidUTF8(value)) ENGINE=Memory")
+          rejected <- client.insertInto(binary).values(Vector(bad)).attempt.guarantee(client.execute(sql"DROP TABLE $binary").void)
+          _        <- client.execute(sql"CREATE TABLE $enums (value $enumType) ENGINE=MergeTree ORDER BY tuple()")
+          result   <- (for
+                        _      <- client.execute(sql"CREATE MATERIALIZED VIEW $view ENGINE=Memory AS SELECT value, sleepEachRow(0.5) AS waited FROM $enums")
+                        count  <- (client.insertInto(enums).withOptions(InsertOptions(quiet)).values(Vector(row)) *>
+                                    client.query[UInt64](sql"SELECT count() FROM $view").one).guarantee(client.execute(sql"DROP TABLE $view").void)
+                        _      <- IO(require(count == UInt64(1)))
+                        _      <- client.execute(sql"CHECK TABLE $enums")
+                        result <- client.query[EnumValue](sql"SELECT value FROM $enums").one
+                      yield result).guarantee(client.execute(sql"DROP TABLE $enums").void)
+        yield
+          val failure = rejected.left.toOption.get.asInstanceOf[InsertFailure]
+          failure.outcome shouldBe WriteOutcome.ServerFailed
+          failure.underlying.asInstanceOf[ServerError].code shouldBe 469
+          cte shouldBe UInt8(1)
+          array shouldBe Vector("a", "b")
+          tuple shouldBe ("b" -> 7)
+          result shouldBe row
+      }
+    end regressions
+
+    def cancellation(backend: Backend, http: Boolean): IO[org.scalatest.Assertion] =
+      val settings = if http then Map("readonly" -> "2", "cancel_http_readonly_queries_on_client_close" -> "1") else Map.empty[String, String]
+      resource.use { monitor =>
+        ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+          def probe(timeout: Boolean): IO[Unit] =
+            val id                                     = UUID.randomUUID()
+            val key                                    = id.toString
+            val options                                = QueryOptions(
+              queryId = Some(id),
+              timeout = Some(if timeout then 1200.millis else 12.seconds),
+              maxThreads = Some(1),
+              maxBlockSize = Some(1),
+              settings = settings
+            )
+            val read                                   = client.query[UInt64](sql"SELECT sum(sleepEachRow(0.08)) FROM numbers(125)").withOptions(options).one
+            def awaitState(running: Boolean): IO[Unit] =
+              monitor.query[UInt64](sql"SELECT count() FROM system.processes WHERE query_id = $key").one.flatMap { count =>
+                if count == UInt64(if running then 1L else 0L) then IO.unit
+                else IO.sleep(60.millis) *> IO.defer(awaitState(running))
+              }
+            read.attempt.start.bracket { fiber =>
+              for
+                _ <- awaitState(true).timeout(2.seconds)
+                _ <-
+                  if timeout
+                  then
+                    fiber.joinWithNever.timeout(3.seconds).flatMap { result =>
+                      IO(require(result.left.toOption.exists(_.isInstanceOf[java.util.concurrent.TimeoutException]), s"Expected timeout, got $result"))
+                    }
+                  else fiber.cancel.timeout(2.seconds)
+                _ <- awaitState(false).timeout(4.seconds)
+              yield ()
+            }(_.cancel)
+          client.pingOrRaise() *> probe(false) *> probe(true) *> client.pingOrRaise().as(succeed)
+        }
+      }
+    end cancellation
+
+    def features(backend: Backend): IO[org.scalatest.Assertion] =
+      val events   = new java.util.concurrent.ConcurrentLinkedQueue[Observation]()
+      val observed = backend.observed(event => { events.add(event); () })
+      val table    = Table[Action]("events_" + UUID.randomUUID().toString.replace("-", ""))
+      val action   = Action(Status.Open, Instant.ofEpochMilli(1234567))
+      val trace    = TraceContext("abcdef01234567890123456789abcdef", "123456789abcdef0")
+      ClickHouseClientResource.fromBackend[IO](observed).use { client =>
+        val settings = QueryOptions(maxThreads = Some(3), unsafeSettings = Map("join_algorithm" -> "hash"), trace = Some(trace))
+        val count    = {
+          given ValueCodec[Long] = ValueCodec.uint64AsLong
+          client.query[Long](sql"SELECT count() FROM $table").one
+        }
+        val duration = java.time.Duration.ofMillis(1500)
+        val json     = Json("""{"ok":true}""")
+        for
+          threads   <- client.query[UInt64](sql"SELECT toUInt64(getSetting('max_threads'))").one
+          other     <- client.query[UInt64](sql"SELECT toUInt64(getSetting('max_threads'))").withOptions(settings).one
+          _         <- client.execute(sql"CREATE TABLE $table (status Enum8('Open'=1,'Closed'=2), at DateTime64(3)) ENGINE=MergeTree ORDER BY at")
+          writer     = client.insertInto(table)
+          bad       <- writer.values(Vector(action, action.copy(at = Instant.ofEpochSecond(1, 1234)))).attempt
+          _         <- writer.values(Vector(action))
+          _         <- writer.values(Vector(action))
+          buffer    <- writer.buffered(BufferConfig(batch = BatchSize(2)))
+          _         <- buffer.offer(action)
+          _         <- buffer.offer(action)
+          _         <- buffer.offer(action)
+          stats     <- buffer.close
+          total     <- count
+          _         <- client.execute(sql"INSERT INTO $table SELECT 'Open', toDateTime64(1,3) FROM numbers(3)")
+          found     <- client.query[Action](sql"SELECT * FROM $table ORDER BY at DESC LIMIT 1").one
+          elapsed   <- client.query[java.time.Duration](sql"SELECT $duration").withOptions(QueryOptions(settings = Map("enable_time_time64_type" -> "1"))).one
+          ok        <- client.query[UInt8](sql"SELECT toUInt8(($json).ok)").one
+          composite <- client.query[Int](sql"SELECT toInt32(length(${Vector(json)}) + (${(json, 1)}).2)").one
+          _         <- client.execute(sql"DROP TABLE $table")
+          error     <- client.query[Action](sql"SELECT * FROM $table").one.attempt
+        yield
+          threads shouldBe UInt64(2)
+          other shouldBe UInt64(3)
+          val detail = bad.left.toOption.get.getCause.getMessage
+          detail should include("Column at, row 2")
+          detail should include("truncateInstant(3)")
+          stats.acknowledged shouldBe 3
+          total shouldBe 5L
+          found shouldBe action
+          elapsed shouldBe duration
+          ok shouldBe UInt8(1)
+          composite shouldBe 2
+          error.left.toOption.get.getMessage should include("UNKNOWN_TABLE")
+          events.peek().stats.capacity should be > 0
+          events.peek().stats.inUse should be > 0
+          events.stream().anyMatch(_.errorCode.contains(60)) shouldBe true
+          events.stream().anyMatch(_.stats.readRows > 0) shouldBe true
+          events.stream().anyMatch(_.stats.writtenRows > 0) shouldBe true
+      }
+
+    s"Features $line" should {
+      val defaults = QueryOptions(maxThreads = Some(2))
+      "fail over before dispatch" in {
+        val failed  = Native(endpoints(line).copy(port = 1))
+        val backend = Backend.cluster(failed, Native(endpoints(line)))
+        ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+          client.query[Int](sql"SELECT toInt32(42)").one.map(_ shouldBe 42)
+        }
+      }
+      "round-trip aggregation states via Native and HTTP" in {
+        def states(backend: Backend) = ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+          val table = Table[States]("states_" + UUID.randomUUID().toString.replace("-", ""))
+          for
+            _    <- client.execute(sql"""CREATE TABLE $table (c AggregateFunction(count), s AggregateFunction(sum, UInt64), a AggregateFunction(avg, UInt64),
+              m AggregateFunction(min, UInt64), u AggregateFunction(uniqExact, UInt64)) ENGINE=Memory""")
+            rows <- client
+                      .query[States](sql"""SELECT countState() c, sumState(number) s, avgState(number) a, minState(number) m, uniqExactState(number) u
+              FROM numbers(300) GROUP BY number % 2""")
+                      .all
+            _    <- client.insertInto(table).values(rows.toVector)
+            ok   <- client
+                      .query[Int](sql"""SELECT toInt32(countMerge(c)=300 AND sumMerge(s)=44850 AND avgMerge(a)=149.5 AND minMerge(m)=0 AND uniqExactMerge(u)=300)
+              FROM $table""")
+                      .one
+            _    <- client.execute(sql"DROP TABLE $table")
+          yield ok shouldBe 1
+        }
+        states(Native(endpoints(line))) *> states(Http(httpEndpoints(line), Apache.owned()))
+      }
+      "read totals separately" in resource.use { client =>
+        client.query[Grouped](sql"SELECT toInt32(number % 2) AS k, count() AS n FROM numbers(6) GROUP BY k WITH TOTALS").withTotals().map { result =>
+          result.rows.size shouldBe 2
+          result.totals shouldBe Some(Grouped(0, UInt64(6)))
+        }
+      }
+      "use Native options, encoders and buffered inserts" in {
+        features(
+          Native(
+            endpoints(line)
+              .copy(defaults = defaults, compression = clickhouse4s.backend.native.Compression.Zstd, schemaCache = Some(clickhouse4s.backend.native.SchemaCache()))
+          )
+        )
+      }
+      "handle compressed responses and inserts with borrowed clients" in {
+        Dispatcher.parallel[IO].use { dispatcher =>
+          EmberClientBuilder.default[IO].build.use { owner =>
+            features(Http(httpEndpoints(line).copy(defaults = defaults, compression = HttpCompression.Gzip), Http4s.borrowed(owner, dispatcher)))
+          } *> HttpClientFs2Backend.resource[IO]().use { owner =>
+            val settings = httpEndpoints(line).copy(defaults = defaults, compression = HttpCompression.Zstd)
+            features(Http(settings, Sttp.borrowed(owner, Fs2Streams[IO])(new Fs2Body(dispatcher))))
+          }
+        }
+      }
+      "use HTTP options, encoders and buffered inserts" in {
+        features(Http(httpEndpoints(line).copy(defaults = defaults, compression = HttpCompression.Zstd), Apache.owned())) *>
+          features(Http(httpEndpoints(line).copy(defaults = defaults, compression = HttpCompression.Gzip), Apache.owned()))
+      }
+    }
+
+    s"Patch $line" should {
+      "handle binary errors, wide enums, quiet commands and composite parameters over Native" in {
+        regressions(Native(endpoints(line)))
+      }
+      "handle binary errors, wide enums, quiet commands and composite parameters over HTTP" in {
+        regressions(Http(httpEndpoints(line), Apache.owned()))
+      }
+      "consume the status from a synchronous KILL of a running test query" in {
+        def kill(backend: Backend) =
+          val id  = UUID.randomUUID()
+          val key = id.toString
+          resource.use { target =>
+            ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+              val options           = QueryOptions(queryId = Some(id), maxThreads = Some(1), maxBlockSize = Some(1))
+              val read              = target.query[UInt64](sql"SELECT sum(sleepEachRow(0.08)) FROM numbers(125)").withOptions(options).one
+              def started: IO[Unit] =
+                client.query[UInt64](sql"SELECT count() FROM system.processes WHERE query_id = $key").one.flatMap { count =>
+                  if count == UInt64(1) then IO.unit else IO.sleep(60.millis) *> IO.defer(started)
+                }
+              read.attempt.start.bracket { fiber =>
+                for
+                  _      <- started.timeout(3.seconds)
+                  _      <- client.execute(sql"KILL QUERY WHERE query_id = $key SYNC")
+                  result <- fiber.joinWithNever.timeout(3.seconds)
+                yield result.left.toOption.get.asInstanceOf[ServerError].code shouldBe 394
+              }(_.cancel)
+            }
+          }
+        kill(Native(endpoints(line))) *> kill(Http(httpEndpoints(line), Apache.owned()))
+      }
+      "drain distributed DDL status rows on both transports" in {
+        configMap.get("testCluster") match
+          case None       => cancel("Supply testCluster to run distributed DDL")
+          case Some(name) =>
+            val cluster               = Sql.unsafeRaw(Identifier.of(name.toString).quoted)
+            def ddl(backend: Backend) =
+              val table = Table[BinaryValue]("ddl_" + UUID.randomUUID().toString.replace("-", ""))
+              ClickHouseClientResource.fromBackend[IO](backend).use { client =>
+                client
+                  .execute(sql"CREATE TABLE $table ON CLUSTER $cluster (value String) ENGINE=Memory")
+                  .flatMap(_ => client.query[UInt64](sql"SELECT count() FROM $table").one)
+                  .guarantee(client.execute(sql"DROP TABLE IF EXISTS $table ON CLUSTER $cluster").void)
+                  .map(_ shouldBe UInt64(0))
+              }
+            ddl(Native(endpoints(line))) *> ddl(Http(httpEndpoints(line), Apache.owned()))
+      }
+      "remove cancelled and timed out Native reads from system.processes" in {
+        cancellation(Native(endpoints(line)), false)
+      }
+      "remove cancelled and timed out Apache reads from system.processes" in {
+        cancellation(Http(httpEndpoints(line), Apache.owned()), true)
+      }
+      "remove cancelled and timed out http4s reads from system.processes" in {
+        Dispatcher.parallel[IO].use { dispatcher =>
+          EmberClientBuilder.default[IO].build.use { owner =>
+            cancellation(Http(httpEndpoints(line), Http4s.borrowed(owner, dispatcher)), true)
+          }
+        }
+      }
+      "remove cancelled and timed out sttp reads from system.processes" in {
+        Dispatcher.parallel[IO].use { dispatcher =>
+          HttpClientFs2Backend.resource[IO]().use { owner =>
+            cancellation(Http(httpEndpoints(line), Sttp.borrowed(owner, Fs2Streams[IO])(new Fs2Body(dispatcher))), true)
+          }
+        }
+      }
+    }
 
     s"Release $line" should {
       "batch streams and preserve acknowledged prefixes" in {

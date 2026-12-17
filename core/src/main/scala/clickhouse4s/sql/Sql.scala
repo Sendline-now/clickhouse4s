@@ -8,7 +8,8 @@ import clickhouse4s.codec.Parameter
 final class Sql private (private val parts: Vector[String | Binding], val unsafe: Boolean):
   def ++(other: Sql): Sql = new Sql(parts ++ other.parts, unsafe || other.unsafe)
 
-  private[clickhouse4s] def render: Statement =
+  private[clickhouse4s] def render: Statement                            = renderWithTotals(false)
+  private[clickhouse4s] def renderWithTotals(totals: Boolean): Statement =
     val text     = new StringBuilder
     val bindings = Vector.newBuilder[String]
     val offsets  = Array.newBuilder[Int]
@@ -21,12 +22,14 @@ final class Sql private (private val parts: Vector[String | Binding], val unsafe
         if i >= 1024 then throw IllegalArgumentException("Too many parameters")
         offsets += text.length
         text.append("{ch4s").append(i).append(':').append(b.tpe).append('}')
-        bindings += b.value()
+        val value = b.value()
+        require(value.length <= 1048576, "SQL parameter exceeds 1048576 characters")
+        bindings += value
         i += 1
     }
     val result   = text.result()
-    SqlGuard.check(result, offsets.result(), unsafe)
-    new Statement(result, bindings.result())
+    SqlGuard.check(result, offsets.result(), unsafe, totals)
+    new Statement(result, bindings.result(), totals)
 
 object Sql:
   val empty: Sql                                      = new Sql(Vector.empty, false)
@@ -34,6 +37,9 @@ object Sql:
   def join(parts: Iterable[Sql], delimiter: Sql): Sql = parts.reduceOption(_ ++ delimiter ++ _).getOrElse(empty)
   def and(head: Sql, tail: Sql*): Sql                 =
     join((head +: tail).map(p => literal("(") ++ p ++ literal(")")), literal(" AND "))
+
+  def or(head: Sql, tail: Sql*): Sql =
+    join((head +: tail).map(p => literal("(") ++ p ++ literal(")")), literal(" OR "))
 
   private def literal(value: String): Sql                  = new Sql(Vector(value), false)
   private[clickhouse4s] def identifier(value: String): Sql = new Sql(Vector(new Binding("Identifier", () => Identifier.checked(value))), false)
@@ -76,7 +82,8 @@ object Sql:
 extension (inline context: StringContext) inline def sql(inline args: Any*): Sql = ${ Sql.build('context, 'args) }
 
 private final class Binding(val tpe: String, val value: () => String)
-private[clickhouse4s] final class Statement(val text: String, val parameters: Vector[String])
+private[clickhouse4s] final class Statement(val text: String, val parameters: Vector[String], val totals: Boolean):
+  def this(text: String, parameters: Vector[String]) = this(text, parameters, false)
 
 final class Identifier private (val value: String):
   def sql: Sql                             = Sql.identifier(value)

@@ -4,26 +4,30 @@ import java.io.InputStream
 import java.nio.{ByteBuffer, ByteOrder}
 
 import net.jpountz.lz4.LZ4Factory
-import com.clickhouse.data.ClickHouseCityHash
 
 import clickhouse4s.ProtocolError
-import clickhouse4s.codec.{BinaryInput, BinaryOutput}
+import clickhouse4s.codec.{BinaryInput, BinaryOutput, ZstdCodec}
 
 private object Frames:
   private val codec = LZ4Factory.fastestJavaInstance()
   private val chunk = 1024 * 1024
 
-  def write(out: BinaryOutput, raw: BinaryOutput): Unit =
+  def write(out: BinaryOutput, raw: BinaryOutput, compression: Compression = Compression.Lz4): Unit =
     val compressor = codec.fastCompressor()
-    val bytes      = new Array[Byte](9 + compressor.maxCompressedLength(math.min(chunk, raw.sizeInBytes)))
+    val zstd       = compression == Compression.Zstd
+    val n          = math.min(chunk, raw.sizeInBytes)
+    val capacity   = if zstd then ZstdCodec.capacity(n) else compressor.maxCompressedLength(n)
+    val bytes      = new Array[Byte](9 + capacity)
     val header     = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-    bytes(0) = 0x82.toByte
+    bytes(0) = if zstd then 0x90.toByte else 0x82.toByte
     var offset     = 0
     while offset < raw.sizeInBytes do
-      val size  = math.min(chunk, raw.sizeInBytes - offset)
-      val total = 9 + compressor.compress(raw.bytes, offset, size, bytes, 9, bytes.length - 9)
+      val size   = math.min(chunk, raw.sizeInBytes - offset)
+      val length = if zstd then ZstdCodec.compress(raw.bytes, offset, size, bytes, 9)
+      else compressor.compress(raw.bytes, offset, size, bytes, 9, capacity)
+      val total  = 9 + length
       header.putInt(1, total).putInt(5, size)
-      val hash  = ClickHouseCityHash.cityHash128(bytes, 0, total)
+      val hash   = CityHash.checksum(bytes, total)
       out.long(hash(0))
       out.long(hash(1))
       out.checkSpace(total)
@@ -39,20 +43,22 @@ private object Frames:
     private def advance(): Unit =
       if consumed
       then
-        val low    = in.long()
-        val high   = in.long()
-        val method = in.byte()
-        val size   = in.int()
-        val raw    = in.int()
-        if method != 0x82 || raw <= 0 || raw > remaining || size <= 9 then throw ProtocolError("Invalid Native LZ4 frame")
+        val low     = in.long()
+        val high    = in.long()
+        val method  = in.byte()
+        val size    = in.int()
+        val raw     = in.int()
+        if (method != 0x82 && method != 0x90) || raw <= 0 || raw > remaining || size <= 9 then throw ProtocolError("Invalid Native compression frame")
         in.check(size - 9)
-        val bytes  = new Array[Byte](size)
+        val bytes   = new Array[Byte](size)
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).put(method.toByte).putInt(size).putInt(raw)
         in.readFully(bytes, 9, size - 9)
-        val hash   = ClickHouseCityHash.cityHash128(bytes, 0, size)
+        val hash    = CityHash.checksum(bytes, size)
         if hash(0) != low || hash(1) != high then throw ProtocolError("Native checksum mismatch")
         buffer = new Array[Byte](raw)
-        if codec.safeDecompressor().decompress(bytes, 9, size - 9, buffer, 0, raw) != raw then throw ProtocolError("Invalid LZ4 length")
+        val decoded = if method == 0x90 then ZstdCodec.decompress(bytes, 9, buffer)
+        else codec.safeDecompressor().decompress(bytes, 9, size - 9, buffer, 0, raw).toLong
+        if decoded != raw.toLong then throw ProtocolError("Invalid decompressed length")
         remaining -= raw
         index = 0
 

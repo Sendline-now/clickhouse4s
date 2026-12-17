@@ -91,7 +91,46 @@ val printed = largest.map(_.decimalString)
 
 `printed` is `Right("18446744073709551615")`.
 
+For `count()`, scope a checked `Long` mapping to the query. It rejects values above `Long.MaxValue`.
+The default `Long` codec still expects `Int64`.
+
+```scala
+val count = {
+  given ValueCodec[Long] = ValueCodec.uint64AsLong
+  client.query[Long](sql"SELECT count() FROM events").one
+}
+```
+
+## Aggregate states
+
+Use `AggregateState` to transfer a state unchanged between compatible ClickHouse tables.
+
+```scala
+import clickhouse4s.codec.{AggregateState, RowCodec}
+
+final case class DailyState(n: AggregateState["count"], total: AggregateState["sum, UInt64"]) derives RowCodec
+```
+
+The type argument is the exact signature inside `AggregateFunction(...)`. A state read from
+`countState()` can be written back and combined with `countMerge`. Bytes are server-specific.
+Supported layouts include `count` with zero or one argument, `sum` and `avg` of ordinary numeric and
+decimal types, `min`, `max`, `any` and `anyLast` of numbers or strings, and `uniqExact` of
+numbers. Numeric widths here are 8 through 64 bits. Use `finalizeAggregation` for other layouts.
+
 ## Custom types
+
+Scala enums with singleton cases can derive a codec by label for String and Enum columns.
+
+```scala
+enum Status derives ValueCodec:
+  case Open, Closed
+
+val positive = ValueCodec.intCodec.emap[Int](i => Either.cond(i > 0, i, "Expected a positive number"))(identity)
+```
+
+A `Left` becomes a `CodecError`. Keep the validation message free of sensitive values.
+Write errors identify the column and one-based row within the batch. For millisecond timestamps,
+`ValueCodec.truncateInstant(3)` explicitly drops excess precision.
 
 Map an existing scalar codec in both directions. Define the parameter separately if you also bind it in SQL.
 

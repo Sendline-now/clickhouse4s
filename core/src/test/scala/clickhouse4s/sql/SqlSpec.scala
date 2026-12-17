@@ -10,6 +10,50 @@ private final case class Record(siteId: String, userURL: String) derives RowEnco
 
 final class SqlSpec extends AnyWordSpec, Matchers:
   "sql" should {
+    "bind comparisons, alternatives and ranges without interpolating values into SQL" in {
+      val url   = Table[Record]("records").column(_.userURL)
+      val bound = Sql.or(url > "a", url >= "b", url < "c", url <= "d", url.notEqualTo("x"), url.between("e", "f"), url.in(Seq("g", "h"))).render
+      bound.text should include(" OR ")
+      bound.text should include(" BETWEEN ")
+      bound.text should include(" IN ")
+      bound.parameters.count(_ == "userURL") shouldBe 7
+      bound.parameters.last should include("'g'")
+    }
+
+    "keep unsafe settings out of authentication and protocol controls" in {
+      import clickhouse4s.QueryOptions
+      List("param_x", "async_insert", "query_id", "user", "session_id", "wait_end_of_query", "http_write_exception_in_output_format", "bad&key").foreach { key =>
+        an[IllegalArgumentException] should be thrownBy QueryOptions(unsafeSettings = Map(key -> "1")).wireSettings
+      }
+      val error = clickhouse4s.ServerError(None, 386, "private")
+      error.getMessage should include("NO_COMMON_TYPE")
+      error.getMessage should not include "private"
+      error.isTransient shouldBe false
+      clickhouse4s.ServerError(None, 252, "").isTransient shouldBe true
+    }
+    "allow a CTE called totals while rejecting the totals clause" in {
+      sql"WITH totals AS (SELECT 1 AS x) SELECT x FROM totals".render.text should include("totals AS")
+      sql"with /* a */ TotAls /* b */ as (SELECT 1) SELECT * FROM totals".render.text should include("TotAls")
+      a[clickhouse4s.ProtocolError] should be thrownBy sql"SELECT x FROM t GROUP BY x WITH TOTALS ORDER BY x".render
+    }
+
+    "check the same encoded parameter limit before either transport starts" in {
+      val fitting   = "x" * 1048576
+      val oversized = fitting + "y"
+      sql"SELECT $fitting".render.parameters.head shouldBe fitting
+      intercept[IllegalArgumentException](sql"SELECT $oversized".render).getMessage should include("1048576")
+      val escaped   = "\n" * 524289
+      an[IllegalArgumentException] should be thrownBy sql"SELECT $escaped".render
+    }
+
+    "accept explicit HTTP cancellation settings without allowing a readonly downgrade to zero" in {
+      val key     = "cancel_http_readonly_queries_on_client_close"
+      val options = clickhouse4s.QueryOptions(settings = Map("readonly" -> "2", key -> "1"))
+      options.wireSettings.toMap shouldBe options.settings
+      an[IllegalArgumentException] should be thrownBy options.copy(settings = Map("readonly" -> "0")).wireSettings
+      an[IllegalArgumentException] should be thrownBy options.copy(settings = Map(key -> "0")).wireSettings
+    }
+
     "bind domain values with a checked data type and protect reserved settings" in {
       final case class Site(value: String)
       given clickhouse4s.codec.Parameter[Site] = clickhouse4s.codec.Parameter.custom(clickhouse4s.codec.DataType.String)(_.value)

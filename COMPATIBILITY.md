@@ -48,6 +48,22 @@ the type mappings and [Roadmap](ROADMAP.md) for unsupported features.
 * A project on Scala 3.9 or newer can use the library. One on Scala 3.3 LTS cannot, because TASTy is not forward
   compatible.
 
+## Migrating from 0.1.0 to 0.2.0
+
+These changes are unreleased. Upgrade all clickhouse4s modules together.
+
+* Existing constructor, `apply` and `copy` signatures remain available for `NativeSettings`,
+  `HttpSettings`, `QueryOptions` and `Observation`. Their product arities changed. Replace positional
+  extractor patterns and constructor function values with named field access and explicit lambdas.
+  Recompile code that relies on product shape or derived serializers.
+* Exhaustive matches on `Compression` and `DataType` need cases for `Zstd` and `AggregateFunction`.
+  The optional integration artifacts have no 0.1.0 baseline.
+* Use `ServerError.code` instead of parsing exception strings. Parameter overflow now raises
+  `IllegalArgumentException` on either transport. `execute` consumes status rows, so use `query` to
+  inspect per-host outcomes. Silent commands and insert acknowledgements use `requestTimeout`.
+* Native no longer brings in `clickhouse-data`. Declare it directly if the application imports it.
+  Add `zstd-jni` explicitly to use [ZSTD](docs/connecting.md#compression). Compression, schema caching and buffered writes require opt-in.
+
 ## Release history
 
 * `0.1.0` is the first release.

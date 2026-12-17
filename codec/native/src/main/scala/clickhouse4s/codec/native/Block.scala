@@ -34,8 +34,8 @@ private[clickhouse4s] object Block:
     val columns = new Array[Int => Any](size)
     val reader  = new ColumnReader(in, limits)
     val fields  = Vector.tabulate(size) { i =>
-      val name = in.string(4096)
-      val tpe  = DataType.parse(in.string(4096))
+      val name = in.metadata()
+      val tpe  = DataType.parse(in.metadata())
       if in.byte() != 0 then throw CodecError("Unsupported custom serialization")
       if rows > 0
       then
@@ -66,7 +66,21 @@ private[clickhouse4s] object Block:
       if rows.nonEmpty
       then
         ColumnWriter.prefix(out, field.dataType)
-        ColumnWriter.write(limits, out, field.dataType, rows.length, j => encoder.field(rows(j), i))
+        var row = 0
+        try
+          ColumnWriter.write(
+            limits,
+            out,
+            field.dataType,
+            rows.length,
+            j => {
+              row = j
+              encoder.field(rows(j), i)
+            }
+          )
+        catch
+          case e: ColumnWriter.InvalidRow => throw WriteError.at(field.copy(dataType = e.dataType), e.index, e.error)
+          case e: CodecError              => throw WriteError.at(field, row, e)
     }
 
 private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
@@ -96,6 +110,13 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
     val array = Array.fill(n)(value)
     i => array(i)
 
+  private def fixed(n: Int, width: Int): java.nio.ByteBuffer =
+    val length = n.toLong * width
+    in.check(length)
+    val bytes  = new Array[Byte](length.toInt)
+    in.readFully(bytes, 0, bytes.length)
+    java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+
   def read(t: DataType, n: Int): Int => Any =
     val width = t match
       case DataType.Int8 | DataType.Bool | DataType.Nullable(_)                                                 => 1
@@ -107,63 +128,85 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
     reserve(n, width)
     in.check(n.toLong)
     t match
-      case DataType.Enumeration(layout)                => dense(n)(layout.read(in))
-      case DataType.Nothing                            =>
+      case DataType.Enumeration(layout)                                          => dense(n)(layout.read(in))
+      case DataType.Nothing                                                      =>
         var i = 0
         while i < n do
           if in.byte() != 48 then throw CodecError("Invalid Nothing placeholder")
           i += 1
         _ => null
-      case DataType.FixedString(size)                  =>
+      case DataType.FixedString(size)                                            =>
         if size > limits.maxStringBytes then throw CodecError("FixedString too large")
         reserve(n, size)
         in.check(size.toLong * n)
-        dense(n)(new Bytes(Array.fill(size)(in.byte().toByte)))
-      case DataType.IPv4                               =>
+        dense(n) {
+          val bytes = new Array[Byte](size)
+          in.readFully(bytes, 0, size)
+          new Bytes(bytes)
+        }
+      case DataType.IPv4                                                         =>
         dense(n) {
           val bits = in.int()
           InetAddress.getByAddress(Array((bits >>> 24).toByte, (bits >>> 16).toByte, (bits >>> 8).toByte, bits.toByte)).asInstanceOf[Inet4Address]
         }
-      case DataType.IPv6                               => dense(n)(Inet6Address.getByAddress(null, Array.fill[Byte](16)(in.byte().toByte), -1))
-      case DataType.UInt128 | DataType.UInt256         =>
+      case DataType.IPv6                                                         => dense(n)(Inet6Address.getByAddress(null, Array.fill[Byte](16)(in.byte().toByte), -1))
+      case DataType.UInt128 | DataType.UInt256                                   =>
         val bytes = if t == DataType.UInt128 then 16 else 32
         dense(n)(Numbers.integer(in, bytes, unsigned = true))
-      case DataType.Int128 | DataType.Int256           =>
+      case DataType.Int128 | DataType.Int256                                     =>
         val bytes = if t == DataType.Int128 then 16 else 32
         dense(n)(Numbers.integer(in, bytes))
-      case DataType.Map(k, v)                          => read(DataType.Array(DataType.Tuple(Vector(k, v))), n)
-      case DataType.Tuple(types)                       =>
+      case DataType.Map(k, v)                                                    => read(DataType.Array(DataType.Tuple(Vector(k, v))), n)
+      case DataType.Tuple(types)                                                 =>
         val columns = types.map(tpe => read(tpe, n))
         i => Array.tabulate[Any](columns.length)(j => columns(j)(i))
-      case DataType.Int8                               => dense(n)(in.byte().toByte)
-      case DataType.Int16                              => dense(n)(in.short().toShort)
-      case DataType.Int32                              => dense(n)(in.int())
-      case DataType.Int64 | DataType.UInt64            => dense(n)(in.long())
-      case DataType.UInt8                              => dense(n)(in.byte().toShort)
-      case DataType.UInt16                             => dense(n)(in.short())
-      case DataType.UInt32                             => dense(n)(in.int().toLong & 0xffffffffL)
-      case DataType.Float32                            => dense(n)(java.lang.Float.intBitsToFloat(in.int()))
-      case DataType.Float64                            => dense(n)(java.lang.Double.longBitsToDouble(in.long()))
-      case DataType.Bool                               => dense(n)(in.bool())
-      case DataType.NamedTuple(_) | DataType.Nested(_) => read(t.logical, n)
-      case DataType.Time | DataType.Time64(_)          => dense(n)(Scalar.read(in, t, limits.maxStringBytes))
-      case DataType.String | DataType.JSON             =>
+      case DataType.Int8                                                         =>
+        val data = fixed(n, 1)
+        i => data.get(i * 1)
+      case DataType.Int16                                                        =>
+        val data = fixed(n, 2)
+        i => data.getShort(i * 2)
+      case DataType.Int32                                                        =>
+        val data = fixed(n, 4)
+        i => data.getInt(i * 4)
+      case DataType.Int64 | DataType.UInt64                                      =>
+        val data = fixed(n, 8)
+        i => data.getLong(i * 8)
+      case DataType.UInt8                                                        =>
+        val data = fixed(n, 1)
+        i => (data.get(i * 1) & 255).toShort
+      case DataType.UInt16                                                       =>
+        val data = fixed(n, 2)
+        i => data.getShort(i * 2) & 65535
+      case DataType.UInt32                                                       =>
+        val data = fixed(n, 4)
+        i => data.getInt(i * 4).toLong & 0xffffffffL
+      case DataType.Float32                                                      =>
+        val data = fixed(n, 4)
+        i => data.getFloat(i * 4)
+      case DataType.Float64                                                      =>
+        val data = fixed(n, 8)
+        i => data.getDouble(i * 8)
+      case DataType.Bool                                                         => dense(n)(in.bool())
+      case DataType.NamedTuple(_) | DataType.Nested(_)                           => read(t.logical, n)
+      case DataType.AggregateFunction(_, _) | DataType.Time | DataType.Time64(_) => dense(n)(Scalar.read(in, t, limits.maxStringBytes))
+      case DataType.String | DataType.JSON                                       =>
         dense(n) {
           val value = in.payload(limits.maxStringBytes)
           reserve(value.length, 2)
           value
         }
-      case DataType.Date                               => dense(n)(LocalDate.ofEpochDay(in.short().toLong))
-      case DataType.Date32                             => dense(n)(LocalDate.ofEpochDay(in.int().toLong))
-      case DataType.DateTime(_)                        => dense(n)(Instant.ofEpochSecond(in.int().toLong & 0xffffffffL))
-      case DataType.DateTime64(p, _)                   => dense(n)(Numbers.instant(in.long(), p))
-      case DataType.Decimal(p, scale)                  => dense(n)(Numbers.decimal(in, p, scale))
-      case DataType.UUID                               => dense(n)(new UUID(in.long(), in.long()))
-      case DataType.Nullable(inner)                    =>
+      case DataType.Date                                                         => dense(n)(LocalDate.ofEpochDay(in.short().toLong))
+      case DataType.Date32                                                       => dense(n)(LocalDate.ofEpochDay(in.int().toLong))
+      case DataType.DateTime(_)                                                  => dense(n)(Instant.ofEpochSecond(in.int().toLong & 0xffffffffL))
+      case DataType.DateTime64(p, _)                                             => dense(n)(Numbers.instant(in.long(), p))
+      case DataType.Decimal(p, scale)                                            => dense(n)(Numbers.decimal(in, p, scale))
+      case DataType.UUID                                                         => dense(n)(new UUID(in.long(), in.long()))
+      case DataType.Nullable(inner)                                              =>
         val nulls  = Array.fill(n)(in.bool())
         val values = read(inner, n)
         i => if nulls(i) then null else values(i)
-      case DataType.Array(inner)                       =>
+      case DataType.Array(inner)                                                 =>
         var last    = 0
         val offsets = Array.fill(n) {
           val end = bounded(in.long())
@@ -175,7 +218,7 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
         i =>
           val start = if i == 0 then 0 else offsets(i - 1)
           Vector.tabulate(offsets(i) - start)(j => values(start + j))
-      case DataType.LowCardinality(inner)              => dictionary(inner, n)
+      case DataType.LowCardinality(inner)                                        => dictionary(inner, n)
   end read
 
   private def dictionary(inner: DataType, n: Int): Int => Any =

@@ -12,11 +12,14 @@ trait ClickHouseClient[F[*], S[*]]:
   def pingOrRaise(timeout: FiniteDuration = 5.seconds): F[Unit]
 
 private[clickhouse4s] final class Client[F[*], S[*]](pool: ConnectionPool, runtime: Runtime[F, S]) extends ClickHouseClient[F, S]:
+  private val writes                                                  = new WritePool(pool)
   def query[A](sql: Sql)(using decoder: RowDecoder[A]): Read[F, S, A] = new Read(pool, runtime, sql, decoder, FieldNaming.exact)
   def execute(sql: Sql, options: QueryOptions): F[CommandResult]      = runtime.scoped(pool)(_.execute(sql.render, options))
-  def insertInto[A](table: Table[A]): Insert[F, S, A]                 = new Insert(pool, runtime, table)
+  def insertInto[A](table: Table[A]): Insert[F, S, A]                 = new Insert(writes, runtime, table)
   def pingOrRaise(timeout: FiniteDuration): F[Unit]                   = runtime.scoped(pool)(_.ping(timeout))
-  private[clickhouse4s] def close: F[Unit]                            = runtime.blocking(pool.close())
+  private[clickhouse4s] def close: F[Unit]                            = runtime.blocking(writes.close())
+
+final case class QueryResult[A](rows: List[A], totals: Option[A])
 
 final class Read[F[*], S[*], A] private[clickhouse4s] (
     pool: ConnectionPool,
@@ -58,10 +61,18 @@ final class Read[F[*], S[*], A] private[clickhouse4s] (
       if c.hasNext then throw CardinalityError("Expected at most one row")
       Some(row)
 
-  def all: F[List[A]]                       = collectAtMost(Int.MaxValue)
-  def collectAtMost(limit: Int): F[List[A]] = runtime.scoped(pool) { session =>
+  def withTotals(limit: Int = Int.MaxValue): F[QueryResult[A]] = runtime.scoped(pool) { session =>
     require(limit >= 0, "Negative row limit")
-    val cursor = open(session)
+    val cursor = session.query(sql.renderWithTotals(true), decoder, naming, options)
+    QueryResult(collect(cursor, limit), cursor.totals)
+  }
+
+  def all: F[List[A]]                                         = collectAtMost(Int.MaxValue)
+  def collectAtMost(limit: Int): F[List[A]]                   = runtime.scoped(pool) { session =>
+    require(limit >= 0, "Negative row limit")
+    collect(open(session), limit)
+  }
+  private def collect(cursor: Cursor[A], limit: Int): List[A] = {
     val result = List.newBuilder[A]
     var n      = 0
     while cursor.hasNext do
@@ -77,10 +88,16 @@ final class Read[F[*], S[*], A] private[clickhouse4s] (
     state
   }
 
-final class Insert[F[*], S[*], A] private[clickhouse4s] (pool: ConnectionPool, runtime: Runtime[F, S], table: Table[A], options: InsertOptions = InsertOptions()):
+final class Insert[F[*], S[*], A] private[clickhouse4s] (pool: WritePool, runtime: Runtime[F, S], table: Table[A], options: InsertOptions = InsertOptions()):
   def withOptions(value: InsertOptions): Insert[F, S, A]                                             = new Insert(pool, runtime, table, value)
   def stream(source: S[A], batch: BatchSize = BatchSize())(using Streamable[S, A]): F[IngestSummary] =
     runtime.ingest(source, new BatchWriter(pool, table, options, batch))
+
+  def buffered(config: BufferConfig = BufferConfig()): F[BufferedInsert[F, A]] = runtime.blocking {
+    val worker = new BufferWorker(pool, table, options, config)
+    pool.start(worker)
+    new BufferedInsert(worker, runtime)
+  }
 
   def prepare: F[PreparedInsert[F, A]] = runtime.scoped(pool) { session =>
     val fields = session.prepare(table, options.query)

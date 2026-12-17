@@ -15,9 +15,11 @@ sealed trait Parameter[A]:
   private[clickhouse4s] def wire(value: A): String =
     val encoded = render(value)
     if dataType == DataType.String then Parameter.escape(encoded) else encoded
-  private[codec] def element(value: A): String     = dataType match
-    case DataType.IPv4 | DataType.IPv6 | DataType.String | DataType.UUID | DataType.Date | DataType.Date32 | DataType.DateTime64(_, _) => Parameter.quote(render(value))
-    case _                                                                                                                             => render(value)
+  private[codec] def element(value: A): String     = dataType.logical match
+    case DataType.IPv4 | DataType.IPv6 | DataType.String | DataType.UUID | DataType.Date | DataType.Date32 | DataType.DateTime(_) | DataType.DateTime64(_, _) |
+        DataType.Time | DataType.Time64(_) | DataType.JSON | DataType.FixedString(_) | DataType.Enumeration(_) =>
+      Parameter.quote(render(value))
+    case _ => render(value)
 
   final def contramap[B](f: B => A): Parameter[B] = new Parameter[B]:
     def dataType: DataType                 = self.dataType
@@ -90,6 +92,21 @@ object Parameter:
     if day.getYear < 1900 || day.getYear > 2299 then throw CodecError("Date32 out of range")
     day.toString
   }
+
+  given jsonParameter: Parameter[Json]                   = instance(DataType.JSON)(_.text)
+  given durationParameter: Parameter[java.time.Duration] = duration(9)
+
+  def duration(precision: Int): Parameter[java.time.Duration] =
+    require(precision >= 0 && precision <= 9)
+    instance(DataType.Time64(precision)) { value =>
+      val _                    = Numbers.timeTicks(value, precision)
+      val abs                  = value.abs()
+      val seconds              = abs.getSeconds
+      val sign                 = if value.isNegative then "-" else ""
+      def pad(n: Long): String = if n < 10 then "0" + n else n.toString
+      val fraction             = if precision == 0 then "" else "." + (1000000000 + abs.getNano).toString.substring(1, precision + 1)
+      sign + pad(seconds / 3600) + ":" + pad(seconds / 60 % 60) + ":" + pad(seconds % 60) + fraction
+    }
 
   def instant(precision: Int): Parameter[Instant] =
     require(precision >= 0 && precision <= 9)

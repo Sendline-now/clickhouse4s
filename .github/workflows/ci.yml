@@ -88,7 +88,7 @@ jobs:
       - name: Everything but rapid and Kyo on Java 17
         shell: bash
         run: |
-          modules="codec codecNative codecRowBinary core native http httpApache http4s sttp cats zio"
+          modules="codec codecNative codecRowBinary core native http httpApache http4s sttp cats zio logging4s metrics4s opentelemetry"
           commands=$(printf '%s/testOnly *; ' $modules)
           CLICKHOUSE4S_TEST_JAVA_HOME="$JAVA_HOME_17_X64" sbt "${commands%; }"
 

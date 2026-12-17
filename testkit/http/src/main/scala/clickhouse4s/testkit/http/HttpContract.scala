@@ -36,10 +36,10 @@ object HttpContract:
         try
           val body = new String(exchange.getRequestBody.readAllBytes(), UTF_8)
           requests.incrementAndGet() match
-            case 1 =>
+            case 1     =>
               require(body.startsWith("CREATE TABLE"))
               exchange.sendResponseHeaders(200, -1)
-            case 2 =>
+            case 2     =>
               require(body.startsWith("DESCRIBE TABLE"))
               val out = new BinaryOutput(512)
               out.unsigned(3)
@@ -48,18 +48,23 @@ object HttpContract:
               exchange.getResponseHeaders.add("X-ClickHouse-Exception-Tag", tag)
               exchange.sendResponseHeaders(200, out.sizeInBytes.toLong)
               out.writeTo(exchange.getResponseBody)
-            case 3 =>
+            case 3     =>
               require(body.startsWith("INSERT INTO") && body.last.toInt == 42)
               Thread.sleep(350)
               exchange.sendResponseHeaders(200, -1)
-            case 4 =>
+            case 4     =>
               exchange.getResponseHeaders.add("X-ClickHouse-Exception-Code", "252")
               val data = message.getBytes(UTF_8)
               exchange.sendResponseHeaders(500, data.length.toLong)
               exchange.getResponseBody.write(data)
-            case 5 => exchange.sendResponseHeaders(502, -1)
-            case 6 => ()
-            case _ => throw IllegalStateException("Unexpected retry")
+            case 5     => exchange.sendResponseHeaders(502, -1)
+            case 6     => ()
+            case 7 | 8 =>
+              val data = ("host\t0\n" + (if requests.get() == 8 then envelope else "")).getBytes(UTF_8)
+              exchange.getResponseHeaders.add("X-ClickHouse-Exception-Tag", tag)
+              exchange.sendResponseHeaders(200, data.length.toLong)
+              exchange.getResponseBody.write(data)
+            case _     => throw IllegalStateException("Unexpected retry")
         finally exchange.close()
     )
     server.start()
@@ -81,7 +86,10 @@ object HttpContract:
         check(WriteOutcome.ServerFailed)
         check(WriteOutcome.Unknown)
         check(WriteOutcome.Unknown)
-        require(requests.get() == 6)
+        def command() = Using.resource(pool.session())(_.execute(sql"CHECK TABLE samples".render))
+        val _         = command()
+        require(scala.util.Try(command()).failed.get.asInstanceOf[ServerError].code == 252)
+        require(requests.get() == 8)
         server.stop(0)
         check(WriteOutcome.NotSent)
       }

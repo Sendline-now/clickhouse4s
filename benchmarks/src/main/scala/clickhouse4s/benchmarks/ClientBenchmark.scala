@@ -18,17 +18,19 @@ import clickhouse4s.backend.native.{Native, NativeSettings}
 @State(Scope.Thread)
 @BenchmarkMode(Array(Mode.Throughput))
 class ClientBenchmark:
-  private val query                 = sql"SELECT toInt64(number) AS n FROM numbers(16384) SETTINGS max_threads = 1"
-  private val text                  = query.render.text
-  private var nativeRead: IO[Long]  = scala.compiletime.uninitialized
-  private var httpRead: IO[Long]    = scala.compiletime.uninitialized
-  private var reference: JavaClient = scala.compiletime.uninitialized
-  private var release               = IO.unit
+  @Param(Array("9000")) var nativePort: Int = 9000
+  @Param(Array("8123")) var httpPort: Int   = 8123
+  private val query                         = sql"SELECT toInt64(number) AS n FROM numbers(16384) SETTINGS max_threads = 1"
+  private val text                          = query.render.text
+  private var nativeRead: IO[Long]          = scala.compiletime.uninitialized
+  private var httpRead: IO[Long]            = scala.compiletime.uninitialized
+  private var reference: JavaClient         = scala.compiletime.uninitialized
+  private var release                       = IO.unit
 
   @Setup
   def setup(): Unit =
-    val address   = URI.create("http://127.0.0.1:8123")
-    val tcp       = Native(NativeSettings("127.0.0.1", 9000, tls = false, poolSize = 1))
+    val address   = URI.create(s"http://127.0.0.1:$httpPort")
+    val tcp       = Native(NativeSettings("127.0.0.1", nativePort, tls = false, poolSize = 1))
     val web       = Http(HttpSettings(address, allowPlaintext = true, maxConcurrent = 1), Apache.owned())
     val clients   = for
       native     <- ClickHouseClientResource.fromBackend[IO](tcp)
