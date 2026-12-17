@@ -353,6 +353,32 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
       }
     }
 
+    "describe the table again when a row no longer encodes with a cached schema" in {
+      def upload(remote: NativePeer, tpe: String): Unit =
+        remote.request()
+        remote.data("label", tpe, None)
+        remote.in.unsigned() shouldBe 2L
+        remote.in.string() shouldBe ""
+        Block.read(remote.in).rows shouldBe 1
+        remote.endData()
+        remote.end()
+
+      NativePeer.serve { remote =>
+        remote.describe("label", "Enum8('a' = 1)")
+        upload(remote, "Enum8('a' = 1)")
+        remote.ping()
+        remote.describe("label", "Enum8('a' = 1, 'b' = 2)")
+        upload(remote, "Enum8('a' = 1, 'b' = 2)")
+      } { port =>
+        val settings = NativeSettings("127.0.0.1", port, tls = false, poolSize = 1, schemaCache = Some(SchemaCache()))
+        Using.resource(Native(settings).open()) { pool =>
+          val table = Table[LabelRow]("labels")
+          Using.resource(pool.session())(_.insert(table, Vector(LabelRow("a")))).submittedRows shouldBe 1
+          Using.resource(pool.session())(_.insert(table, Vector(LabelRow("b")))).submittedRows shouldBe 1
+        }
+      }
+    }
+
     "reuse a synchronized channel before opening a second one" in {
       Using.resource(new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { listener =>
         listener.setSoTimeout(5000)
