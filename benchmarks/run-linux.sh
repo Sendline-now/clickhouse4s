@@ -45,7 +45,10 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+printf '%s\n' '<clickhouse><profiles><default><async_insert>0</async_insert></default></profiles></clickhouse>' \
+  > "$out/sync-inserts.xml"
 db=$("$docker" run --rm -d --network none --cpuset-cpus "${DB_CPUS:-16-23}" --ulimit nofile=262144:262144 \
+  -v "$out/sync-inserts.xml:/etc/clickhouse-server/users.d/sync-inserts.xml:ro" \
   -e CLICKHOUSE_SKIP_USER_SETUP=1 "$image" | tr -d '\r')
 worker=$("$docker" run --rm -d --network "container:$db" --cpuset-cpus "${JVM_CPUS:-0-15}" \
   --entrypoint /bin/sleep "$tools" infinity | tr -d '\r')
@@ -57,6 +60,7 @@ for _ in $(seq 60); do
   sleep 1
 done
 "$docker" exec "$db" clickhouse-client --query 'SELECT version()' > "$out/clickhouse.txt"
+test "$("$docker" exec "$db" clickhouse-client --query "SELECT toUInt8(getSetting('async_insert'))" | tr -d '\r')" = 0
 for id in "$db" "$worker"; do
   "$docker" exec "$id" sh -c 'readlink /proc/self/ns/net; grep Cpus_allowed_list /proc/self/status; cat /proc/net/dev'
 done > "$out/network.txt"
