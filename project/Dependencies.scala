@@ -24,6 +24,10 @@ object Dependencies {
     val http4s           = "0.23.39"
     val sttp             = "4.1.6"
 
+    val hikari    = "7.1.0"
+    val crobox    = "2.0.2"
+    val sprayJson = "1.3.6"
+
     val zstd          = "1.5.7-6"
     val logging4s     = "7.2.0"
     val metrics4s     = "2.1.0"
@@ -110,9 +114,13 @@ object Dependencies {
   }
 
   object Benchmarks {
-    val referenceClient = "com.clickhouse" % "client-v2" % Versions.clickhouseJava
+    val referenceClient = "com.clickhouse"         % "client-v2"       % Versions.clickhouseJava
+    val jdbc            = "com.clickhouse"         % "clickhouse-jdbc" % Versions.clickhouseJava
+    val hikari          = "com.zaxxer"             % "HikariCP"        % Versions.hikari
+    val crobox          = "com.crobox.clickhouse" %% "client"          % Versions.crobox
+    val sprayJson       = "io.spray"              %% "spray-json"      % Versions.sprayJson
 
-    val all: Seq[ModuleID] = Seq(referenceClient)
+    val clients: Seq[ModuleID] = Seq(referenceClient, jdbc, hikari, crobox, sprayJson)
   }
 
   object Testing {
