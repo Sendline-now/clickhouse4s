@@ -219,11 +219,19 @@ lazy val benchmarks = project
   .enablePlugins(JmhPlugin)
   .settings(commonSettings)
   .settings(unpublished)
+  .settings(Jmh / dependencyClasspath += Attributed.blank((Compile / packageBin).value))
+  .dependsOn(codecNative, codecRowBinary)
+
+lazy val clientBenchmarks = project
+  .in(file("benchmarks/client"))
+  .enablePlugins(JmhPlugin)
+  .settings(commonSettings)
+  .settings(unpublished)
   .settings(
     Jmh / dependencyClasspath += Attributed.blank((Compile / packageBin).value),
-    libraryDependencies ++= Dependencies.Benchmarks.all,
+    libraryDependencies ++= Dependencies.Benchmarks.clients,
   )
-  .dependsOn(native, httpApache, cats)
+  .dependsOn(benchmarks, native, httpApache, cats, zio, kyo, rapid)
 
 lazy val it = project
   .in(file("it"))
