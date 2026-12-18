@@ -221,6 +221,13 @@ and [Changelog](CHANGELOG.md) for the changes per release.
 The same server and the same table of events for every client. Time of one operation, lower is better:
 
 <!-- report:readme -->
+
+| Operation | client-v2 | JDBC | crobox | **clickhouse4s**, Native | **clickhouse4s**, HTTP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read 10,000 rows | 10.6 ms | 13.8 ms | 42.6 ms | 8.78 ms | 12.0 ms |
+| Stream 1,000,000 rows | 662 ms | 965 ms | 2.55 s | 626 ms | 1.08 s |
+| Insert 10,000 rows | 8.77 ms | 53.5 ms | 38.4 ms | 13.5 ms | 14.1 ms |
+
 <!-- /report -->
 
 [Benchmarks](BENCHMARKS.md) has the memory, single rows, a GROUP BY, the two wire formats, the four runtimes and how to
