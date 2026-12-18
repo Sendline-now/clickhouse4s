@@ -19,8 +19,8 @@ Use JDK 25 and sbt 2.1.2. In a Windows shell use `sbt.bat --jvm-client` if neede
 
 ```sh
 sbt "compile; testFull; examples/compile"
-sbt "scalafmtCheckAll; scalafmtSbtCheck; it/Test/scalafmtCheck; benchmarks/scalafmtCheck"
-sbt "it/Test/compile; benchmarks/compile"
+sbt "scalafmtCheckAll; scalafmtSbtCheck; it/Test/scalafmtCheck; benchmarks/scalafmtCheck; clientBenchmarks/scalafmtCheck"
+sbt "it/Test/compile; benchmarks/compile; clientBenchmarks/compile"
 ```
 
 Run `sbt "core/testOnly *SqlSpec"` to check one suite. Format the changed module with, for example,
@@ -39,7 +39,7 @@ uses Docker or two local test servers. Run it for changes that affect the wire f
 | Effect and stream lifetimes | [runtime](runtime) | `cats/testFull`, `zio/testFull`, `kyo/testFull`, `rapid/testFull` |
 | Shared protocol checks | [testkit](testkit) and [testkit/http](testkit/http) | [Testing](docs/testing.md) |
 | Examples and live servers | [examples](examples), [it](it) | `examples/compile`, `it/test` |
-| Throughput and allocation | [benchmarks](benchmarks) | [Benchmarks](BENCHMARKS.md) |
+| Time and allocation | [benchmarks](benchmarks), the competitors in [benchmarks/client](benchmarks/client) | [Benchmarks](BENCHMARKS.md) |
 
 ## Adding support
 

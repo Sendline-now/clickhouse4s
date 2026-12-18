@@ -40,7 +40,7 @@ Start with [Getting started](getting-started.md). The other guides can be read i
 * [CHANGELOG.md](../CHANGELOG.md) lists the changes per release.
 * [COMPATIBILITY.md](../COMPATIBILITY.md) lists the tested versions and current limitations.
 * [DESIGN.md](../DESIGN.md) explains the API and the protocol decisions.
-* [BENCHMARKS.md](../BENCHMARKS.md) describes the JMH workloads and how to run them.
+* [BENCHMARKS.md](../BENCHMARKS.md) compares clickhouse4s with the Java client, JDBC and crobox, and shows how to run the benchmarks.
 * [ROADMAP.md](../ROADMAP.md) lists outstanding work and workarounds.
 * [CONTRIBUTING.md](../CONTRIBUTING.md) maps changes to modules and tests.
 * [Examples](../examples/src/main/scala/clickhouse4s/examples) include the quick start and a daily report.
