@@ -72,6 +72,9 @@ To keep the comparison fair:
 
 * **Nobody compresses.** client-v2 and JDBC ask the server to compress responses by default. That is turned off here, so
   every client moves the same bytes over the loopback. clickhouse4s and crobox do not compress unless asked.
+* **Every insert is synchronous.** ClickHouse 26 turns on asynchronous inserts by default: the server keeps a small
+  insert in a buffer and answers after it flushes, 50 to 200 ms later. clickhouse4s turns them off unless asked, so
+  the server profile here turns them off for everybody. Every client waits until its rows are written to a part.
 * **Every client runs the same SQL text.** Each binds the parameters its own way. crobox has no binding, so the numbers
   are written into the text.
 * **Everything else is each library's default**, with its own connection pool, created once and reused.
