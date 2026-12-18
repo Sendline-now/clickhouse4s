@@ -218,8 +218,13 @@ and [Changelog](CHANGELOG.md) for the changes per release.
 
 ## Benchmarks
 
-[Benchmarks](BENCHMARKS.md) has the decoding throughput and allocations of both wire formats, and how to measure them
-on your hardware.
+The same server and the same table of events for every client. Time of one operation, lower is better:
+
+<!-- report:readme -->
+<!-- /report -->
+
+[Benchmarks](BENCHMARKS.md) has the memory, single rows, a GROUP BY, the two wire formats, the four runtimes and how to
+reproduce the run.
 
 ## Design notes
 
