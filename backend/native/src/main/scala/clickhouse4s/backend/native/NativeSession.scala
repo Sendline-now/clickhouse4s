@@ -143,12 +143,14 @@ private final class NativeSession(pool: NativePool) extends Session:
     fields
 
   private def encode[A](table: Table[A], rows: Vector[A], fields: Vector[Field], maxBytes: Int): BinaryOutput =
-    val data = new BinaryOutput(settings.limits.maxBytes.min(maxBytes), maxBytes < Int.MaxValue)
+    val limit = settings.limits.maxBytes.min(maxBytes)
+    val plain = settings.compression == Compression.Off
+    val data  = if plain then BinaryOutput.sized(limit, maxBytes < Int.MaxValue, fields, rows.length) else new BinaryOutput(limit, maxBytes < Int.MaxValue)
     data.unsigned(2)
     data.string("")
-    if settings.compression == Compression.Off then Block.write(data, fields, table.encoder, rows, settings.limits)
+    if plain then Block.write(data, fields, table.encoder, rows, settings.limits)
     else
-      val raw = new BinaryOutput(settings.limits.maxBytes.min(maxBytes), maxBytes < Int.MaxValue)
+      val raw = BinaryOutput.sized(limit, maxBytes < Int.MaxValue, fields, rows.length)
       Block.write(raw, fields, table.encoder, rows, settings.limits)
       Frames.write(data, raw, settings.compression)
     Packets.endData(data, settings.compression)

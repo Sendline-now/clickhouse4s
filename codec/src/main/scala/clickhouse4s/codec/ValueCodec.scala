@@ -91,7 +91,7 @@ object ValueCodec:
   given uint256Codec: ValueCodec[UInt256] = scalar(DataType.UInt256)
 
   given listCodec: [A] => (inner: ValueCodec[A]) => ValueCodec[List[A]] =
-    vectorCodec[A].imap(_.toList)(_.toVector)
+    instance(DataType.Array(inner.dataType))(_.asInstanceOf[Vector[Any]].iterator.map(inner.decode).toList, _.iterator.map(inner.encode).toVector)
 
   given immutableMapCodec: [K, V] => (key: ValueCodec[K], value: ValueCodec[V]) => ValueCodec[Map[K, V]] =
     mapCodec[K, V].imap { pairs =>

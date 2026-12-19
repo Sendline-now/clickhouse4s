@@ -37,17 +37,22 @@ private object ColumnWriter:
       write(limits, out, inner, n, i => if values(i) == null then default(inner) else values(i))
     case DataType.Array(inner)                       =>
       val offsets = out.sizeInBytes
-      val items   = Vector.newBuilder[Any]
+      val vectors = new Array[Vector[Any]](n)
       var count   = 0
       var i       = 0
       while i < n do
         val vector = get(i).asInstanceOf[Vector[Any]]
         if vector.length > limits.maxBytes - count || (count.toLong + vector.length) * 8 > limits.maxDecodedBytes then throw CodecError("Too many array elements")
         count += vector.length
-        items ++= vector
+        vectors(i) = vector
         out.long(count.toLong)
         i += 1
-      val values  = items.result()
+      val values  = new Array[Any](count)
+      var filled  = 0
+      i = 0
+      while i < n do
+        filled += vectors(i).copyToArray(values, filled)
+        i += 1
       try write(limits, out, inner, count, values.apply)
       catch
         case failure: InvalidRow =>
@@ -57,11 +62,13 @@ private object ColumnWriter:
           throw new InvalidRow(row, failure.dataType, failure.error)
     case DataType.LowCardinality(inner)              => if n > 0 then dictionary(out, inner, n, get)
     case _                                           =>
-      var i = 0
-      while i < n do
-        try Scalar.write(out, t, get(i))
-        catch case e: CodecError => throw new InvalidRow(i, t, e)
-        i += 1
+      val scalar = Scalar.writer(t)
+      var i      = 0
+      try
+        while i < n do
+          scalar(out, get(i))
+          i += 1
+      catch case e: CodecError => throw new InvalidRow(i, t, e)
   end write
 
   private def default(t: DataType): Any = t match

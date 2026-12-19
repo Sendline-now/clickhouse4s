@@ -90,39 +90,62 @@ private[clickhouse4s] final class BinaryInput(in: InputStream, maxBytes: Int):
 
 private[clickhouse4s] final class BatchOverflow extends RuntimeException("Encoded batch exceeds limit")
 
-private[clickhouse4s] final class BinaryOutput(limit: Int, batching: Boolean = false) extends ByteArrayOutputStream(256):
+private[clickhouse4s] final class BinaryOutput(limit: Int, batching: Boolean = false, initial: Int = 256) extends ByteArrayOutputStream(initial):
   private def overflow(): Nothing =
     if batching then throw new BatchOverflow
     throw CodecError("Encoded data exceeds limit")
+
+  private def reserve(n: Int): Unit =
+    if n > limit - count then overflow()
+    if n > buf.length - count then grow(n)
+
+  private def grow(n: Int): Unit =
+    val wanted = math.max(buf.length.toLong * 2, count.toLong + n)
+    buf = java.util.Arrays.copyOf(buf, math.min(wanted, Int.MaxValue - 8L).toInt)
 
   def checkSpace(n: Int): Unit =
     if n > limit - count then overflow()
 
   def raw(bytes: Array[Byte]): Unit =
-    if bytes.length > limit - count then overflow()
-    write(bytes, 0, bytes.length)
+    reserve(bytes.length)
+    System.arraycopy(bytes, 0, buf, count, bytes.length)
+    count += bytes.length
 
   def sizeInBytes: Int       = count
   def bytes: Array[Byte]     = buf
   def byte(value: Int): Unit =
-    if count >= limit then overflow()
-    if count < buf.length
-    then
-      buf(count) = value.toByte
-      count += 1
-    else write(value)
+    reserve(1)
+    buf(count) = value.toByte
+    count += 1
 
   def short(value: Int): Unit =
-    byte(value)
-    byte(value >>> 8)
+    reserve(2)
+    val at = count
+    buf(at) = value.toByte
+    buf(at + 1) = (value >>> 8).toByte
+    count = at + 2
 
   def int(value: Int): Unit =
-    short(value)
-    short(value >>> 16)
+    reserve(4)
+    val at = count
+    buf(at) = value.toByte
+    buf(at + 1) = (value >>> 8).toByte
+    buf(at + 2) = (value >>> 16).toByte
+    buf(at + 3) = (value >>> 24).toByte
+    count = at + 4
 
   def long(value: Long): Unit =
-    int(value.toInt)
-    int((value >>> 32).toInt)
+    reserve(8)
+    val at = count
+    buf(at) = value.toByte
+    buf(at + 1) = (value >>> 8).toByte
+    buf(at + 2) = (value >>> 16).toByte
+    buf(at + 3) = (value >>> 24).toByte
+    buf(at + 4) = (value >>> 32).toByte
+    buf(at + 5) = (value >>> 40).toByte
+    buf(at + 6) = (value >>> 48).toByte
+    buf(at + 7) = (value >>> 56).toByte
+    count = at + 8
 
   def unsigned(value: Long): Unit =
     var n = value
@@ -132,7 +155,23 @@ private[clickhouse4s] final class BinaryOutput(limit: Int, batching: Boolean = f
     byte(n.toInt)
 
   def string(value: String): Unit =
-    if value.length > limit - count then overflow()
+    val length = value.length
+    if length > limit - count then overflow()
+    val start  = count
+    unsigned(length.toLong)
+    reserve(length)
+    val at     = count
+    var i      = 0
+    while i < length && value.charAt(i) < 128 do
+      buf(at + i) = value.charAt(i).toByte
+      i += 1
+    if i == length then count = at + length
+    else
+      count = start
+      encoded(value)
+  end string
+
+  private def encoded(value: String): Unit =
     var i    = 0
     while i < value.length do
       val c = value.charAt(i)
@@ -143,5 +182,30 @@ private[clickhouse4s] final class BinaryOutput(limit: Int, batching: Boolean = f
       i += 1
     val data = value.getBytes(UTF_8)
     unsigned(data.length.toLong)
-    if data.length > limit - count then overflow()
-    write(data, 0, data.length)
+    raw(data)
+  end encoded
+
+private[clickhouse4s] object BinaryOutput:
+  private val MostAhead = 16L * 1024 * 1024
+
+  def sized(limit: Int, batching: Boolean, fields: Vector[Field], rows: Int): BinaryOutput =
+    val row   = fields.iterator.map(field => width(field.dataType).toLong).sum
+    val bytes = math.min(row * rows + 64L * fields.length + 64L, math.min(limit.toLong, MostAhead))
+    new BinaryOutput(limit, batching, math.max(256L, bytes).toInt)
+
+  private def width(t: DataType): Int = t match
+    case DataType.Int8 | DataType.UInt8 | DataType.Bool                                                               => 1
+    case DataType.Int16 | DataType.UInt16 | DataType.Date | DataType.Enumeration(_) | DataType.LowCardinality(_)      => 2
+    case DataType.Int32 | DataType.UInt32 | DataType.Float32 | DataType.Date32 | DataType.DateTime(_) | DataType.IPv4 => 4
+    case DataType.Int64 | DataType.UInt64 | DataType.Float64 | DataType.DateTime64(_, _) | DataType.Time64(_)         => 8
+    case DataType.UUID | DataType.IPv6 | DataType.Int128 | DataType.UInt128                                           => 16
+    case DataType.Int256 | DataType.UInt256                                                                           => 32
+    case DataType.Decimal(precision, _)                                                                               =>
+      if precision <= 9 then 4 else if precision <= 18 then 8 else if precision <= 38 then 16 else 32
+    case DataType.FixedString(size)                                                                                   => size
+    case DataType.Nullable(inner)                                                                                     => 1 + width(inner)
+    case DataType.Array(inner)                                                                                        => 8 + 2 * width(inner)
+    case DataType.Map(key, value)                                                                                     => 8 + 2 * (width(key) + width(value))
+    case DataType.Tuple(elements)                                                                                     => elements.iterator.map(width).sum
+    case DataType.NamedTuple(_) | DataType.Nested(_)                                                                  => width(t.logical)
+    case _                                                                                                            => 16

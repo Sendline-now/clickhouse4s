@@ -52,35 +52,49 @@ private[clickhouse4s] object RowBinary:
     out.unsigned(fields.length.toLong)
     fields.foreach(f => out.string(f.name))
     fields.foreach(f => out.string(f.dataType.sql))
-    var index = 0
+    val writers = Array.tabulate(fields.length)(i => writer(fields(i).dataType))
+    var index   = 0
     rows.foreach { row =>
       var i = 0
-      while i < fields.length do
-        try writeValue(out, fields(i).dataType, encoder.field(row, i))
+      while i < writers.length do
+        try writers(i)(out, encoder.field(row, i))
         catch case e: CodecError => throw WriteError.at(fields(i), index, e)
         i += 1
       index += 1
     }
+  end write
 
-  private def writeValue(out: BinaryOutput, t: DataType, value: Any): Unit = t.logical match
+  private def writer(t: DataType): Scalar.Writer = t.logical match
     case DataType.Nullable(inner) =>
-      if value == null then out.byte(1)
-      else
-        out.byte(0)
-        writeValue(out, inner, value)
+      val present = writer(inner)
+      (out, value) =>
+        if value == null then out.byte(1)
+        else
+          out.byte(0)
+          present(out, value)
     case DataType.Array(inner)    =>
-      val values = value.asInstanceOf[Vector[Any]]
-      out.unsigned(values.length.toLong)
-      values.foreach(v => writeValue(out, inner, v))
+      val element = writer(inner)
+      (out, value) =>
+        val values = value.asInstanceOf[Vector[Any]]
+        out.unsigned(values.length.toLong)
+        values.foreach(v => element(out, v))
     case DataType.Map(k, v)       =>
-      val pairs = value.asInstanceOf[Vector[Array[Any]]]
-      out.unsigned(pairs.length.toLong)
-      pairs.foreach { pair =>
-        writeValue(out, k, pair(0))
-        writeValue(out, v, pair(1))
-      }
+      val key   = writer(k)
+      val entry = writer(v)
+      (out, value) =>
+        val pairs = value.asInstanceOf[Vector[Array[Any]]]
+        out.unsigned(pairs.length.toLong)
+        pairs.foreach { pair =>
+          key(out, pair(0))
+          entry(out, pair(1))
+        }
     case DataType.Tuple(types)    =>
-      val elems = value.asInstanceOf[Array[Any]]
-      types.indices.foreach(i => writeValue(out, types(i), elems(i)))
-    case scalar                   => Scalar.write(out, scalar, value)
-  end writeValue
+      val elements = types.iterator.map(writer).toArray
+      (out, value) =>
+        val elems = value.asInstanceOf[Array[Any]]
+        var i     = 0
+        while i < elements.length do
+          elements(i)(out, elems(i))
+          i += 1
+    case scalar                   => Scalar.writer(scalar)
+  end writer

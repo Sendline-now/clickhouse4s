@@ -58,6 +58,7 @@ private[clickhouse4s] object Block:
   def write[A](out: BinaryOutput, fields: Vector[Field], encoder: RowEncoder[A], rows: Vector[A], limits: BlockLimits = BlockLimits()): Unit =
     require(rows.length <= limits.maxRows && fields.length <= limits.maxColumns, "Batch too large")
     header(out, fields.length, rows.length)
+    val items = rows.toArray[Any]
     fields.indices.foreach { i =>
       val field = fields(i)
       out.string(field.name)
@@ -75,7 +76,7 @@ private[clickhouse4s] object Block:
             rows.length,
             j => {
               row = j
-              encoder.field(rows(j), i)
+              encoder.field(items(j).asInstanceOf[A], i)
             }
           )
         catch
