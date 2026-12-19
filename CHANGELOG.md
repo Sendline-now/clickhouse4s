@@ -2,6 +2,18 @@
 
 [← back to the README](README.md) · [compatibility](COMPATIBILITY.md)
 
+## 0.2.2
+
+A patch release. Binary compatible with 0.2.0 and 0.2.1, which MiMa checks.
+
+### Changed
+
+* **A batch insert allocates about a third of the memory it did, and takes less time.** A column is written by a
+  writer picked once for its type, where every value was matched against the type. The rows of a column are read
+  without an object for each index, a `List` field is encoded without a builder, and the buffer for the batch is sized
+  from the table's columns before the first row is written. The numbers are in [BENCHMARKS.md](BENCHMARKS.md).
+* A `LowCardinality` column tells `0.0` from `-0.0` when it builds its dictionary. They were written as one value.
+
 ## 0.2.1
 
 A patch release. Binary compatible with 0.2.0, which MiMa checks.
