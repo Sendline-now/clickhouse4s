@@ -2,6 +2,15 @@
 
 [← back to the README](README.md) · [compatibility](COMPATIBILITY.md)
 
+## 0.2.1
+
+A patch release. Binary compatible with 0.2.0, which MiMa checks.
+
+### Dependencies
+
+* lz4-java 1.16.0, Apache HttpClient 5.6.6, ZIO 2.1.28, opentelemetry-api 1.69.1, logging4s 7.2.1 and metrics4s 2.1.2.
+  The optional zstd-jni is tested with 1.5.7-29. The build uses sbt 2.1.3.
+
 ## 0.2.0
 
 ### Added

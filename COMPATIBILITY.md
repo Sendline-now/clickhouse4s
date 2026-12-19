@@ -72,6 +72,7 @@ that 0.1.0 published. The breaks below are in source, product shape and behaviou
 
 ## Release history
 
+* `0.2.1` updates dependencies; binary compatible with 0.2.0. See the [changelog](CHANGELOG.md#021).
 * `0.2.0` adds multiple hosts, buffered inserts, schema caching, compression, trace context and the
   logging4s, metrics4s and OpenTelemetry modules. See the [changelog](CHANGELOG.md#020).
 * `0.1.0` is the first release.

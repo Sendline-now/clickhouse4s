@@ -41,8 +41,8 @@ Add one transport and one runtime. This example uses Native TCP and `cats-effect
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "clickhouse4s-native" % "0.2.0", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
-  "now.sendline" %% "clickhouse4s-cats"   % "0.2.0", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid
+  "now.sendline" %% "clickhouse4s-native" % "0.2.1", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
+  "now.sendline" %% "clickhouse4s-cats"   % "0.2.1", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid
 )
 ```
 
@@ -178,7 +178,7 @@ Use one backend or [group equivalent replicas](docs/connecting.md#multiple-hosts
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "clickhouse4s-<module>" % "0.2.0"
+"now.sendline" %% "clickhouse4s-<module>" % "0.2.1"
 ```
 
 | | Module | What it gives you |

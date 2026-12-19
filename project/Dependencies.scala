@@ -10,17 +10,17 @@ object Dependencies {
     val catsEffectTesting = "1.8.0"
     val fs2               = "3.16.0"
 
-    val zio = "2.1.27"
+    val zio = "2.1.28"
 
     val kyo = "1.0.0-RC7"
 
     val rapid = "2.10.0"
 
     val netty          = "4.2.22.Final"
-    val lz4            = "1.11.4"
+    val lz4            = "1.16.0"
     val clickhouseJava = "0.11.3"
 
-    val apacheHttpClient = "5.6.4"
+    val apacheHttpClient = "5.6.6"
     val http4s           = "0.23.39"
     val sttp             = "4.1.6"
 
@@ -28,10 +28,10 @@ object Dependencies {
     val crobox    = "2.0.2"
     val sprayJson = "1.3.6"
 
-    val zstd          = "1.5.7-6"
-    val logging4s     = "7.2.0"
-    val metrics4s     = "2.1.0"
-    val opentelemetry = "1.69.0"
+    val zstd          = "1.5.7-29"
+    val logging4s     = "7.2.1"
+    val metrics4s     = "2.1.2"
+    val opentelemetry = "1.69.1"
 
     val scalatest      = "3.2.20"
     val testcontainers = "2.0.5"
