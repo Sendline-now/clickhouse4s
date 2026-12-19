@@ -47,6 +47,8 @@ private[clickhouse4s] final class RowBinary(input: InputStream, limits: RowLimit
     case scalar                   => Scalar.read(in, scalar, limits.maxStringBytes)
 
 private[clickhouse4s] object RowBinary:
+  private val Small = 32
+
   def write[A](out: BinaryOutput, fields: Vector[Field], encoder: RowEncoder[A], rows: Vector[A]): Unit =
     require(fields.nonEmpty && fields.length == encoder.fields.length)
     out.unsigned(fields.length.toLong)
@@ -76,8 +78,14 @@ private[clickhouse4s] object RowBinary:
       val element = writer(inner)
       (out, value) =>
         val values = value.asInstanceOf[Vector[Any]]
-        out.unsigned(values.length.toLong)
-        values.foreach(v => element(out, v))
+        val length = values.length
+        out.unsigned(length.toLong)
+        if length > Small then values.foreach(v => element(out, v))
+        else
+          var i = 0
+          while i < length do
+            element(out, values(i))
+            i += 1
     case DataType.Map(k, v)       =>
       val key   = writer(k)
       val entry = writer(v)

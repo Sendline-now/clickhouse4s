@@ -6,6 +6,7 @@ import java.net.{Inet4Address, Inet6Address}
 
 import scala.quoted.*
 import scala.compiletime.asMatchable
+import scala.collection.immutable.ArraySeq
 
 trait ValueDecoder[A]:
   def dataType: DataType
@@ -91,7 +92,19 @@ object ValueCodec:
   given uint256Codec: ValueCodec[UInt256] = scalar(DataType.UInt256)
 
   given listCodec: [A] => (inner: ValueCodec[A]) => ValueCodec[List[A]] =
-    instance(DataType.Array(inner.dataType))(_.asInstanceOf[Vector[Any]].iterator.map(inner.decode).toList, _.iterator.map(inner.encode).toVector)
+    instance(DataType.Array(inner.dataType))(_.asInstanceOf[Vector[Any]].iterator.map(inner.decode).toList, packed(inner))
+
+  private def packed[A](inner: ValueCodec[A])(values: List[A]): Vector[Any] =
+    if values.isEmpty then Vector.empty
+    else
+      val encoded = new Array[AnyRef](values.length)
+      var rest    = values
+      var i       = 0
+      while i < encoded.length do
+        encoded(i) = inner.encode(rest.head).asInstanceOf[AnyRef]
+        rest = rest.tail
+        i += 1
+      Vector.from(ArraySeq.unsafeWrapArray(encoded))
 
   given immutableMapCodec: [K, V] => (key: ValueCodec[K], value: ValueCodec[V]) => ValueCodec[Map[K, V]] =
     mapCodec[K, V].imap { pairs =>
