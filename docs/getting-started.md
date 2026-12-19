@@ -12,8 +12,8 @@ Add one transport and one runtime:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "clickhouse4s-native" % "0.2.0",
-  "now.sendline" %% "clickhouse4s-cats"   % "0.2.0",
+  "now.sendline" %% "clickhouse4s-native" % "0.2.1",
+  "now.sendline" %% "clickhouse4s-cats"   % "0.2.1",
 )
 ```
 
