@@ -10,6 +10,7 @@ import org.scalatest.matchers.should.Matchers
 import clickhouse4s.codec.*
 
 private final case class Raw(agent: Bytes) derives RowEncoder
+private final case class Level(level: Double) derives RowEncoder
 private final case class Row(id: UUID, day: LocalDate, labels: Vector[Option[String]], alias: Option[String]) derives RowCodec
 
 final class BlockSpec extends AnyWordSpec, Matchers:
@@ -41,6 +42,15 @@ final class BlockSpec extends AnyWordSpec, Matchers:
       val projection = codec.bind(block.fields, identity)
       Vector.tabulate(block.rows)(i => projection.at(block.columns, i)) shouldBe rows
       an[EOFException] should be thrownBy read(out.toByteArray.dropRight(1))
+    }
+
+    "keep a negative zero apart from zero in a dictionary" in {
+      val fields = Vector(Field("level", DataType.parse("LowCardinality(Float64)")))
+      val out    = new BinaryOutput(1024)
+      Block.write(out, fields, summon[RowEncoder[Level]], Vector(Level(0.0), Level(-0.0), Level(1.5), Level(-0.0)))
+      val block  = read(out.toByteArray)
+      Vector.tabulate(block.rows)(i => 1 / block.columns(0)(i).asInstanceOf[Double]) shouldBe
+        Vector(Double.PositiveInfinity, Double.NegativeInfinity, 1 / 1.5, Double.NegativeInfinity)
     }
 
     "admit a 65-column default block by byte size and enforce custom limits" in {
