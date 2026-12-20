@@ -298,7 +298,7 @@ private final class HttpSession(pool: HttpPool) extends Session:
       val out    = BinaryOutput.sized(settings.limits.maxBytes.min(maxBytes), maxBytes < Int.MaxValue, fields, rows.length)
       out.raw(prefix.getBytes(UTF_8))
       RowBinary.write(out, fields, table.encoder, rows)
-      val write  = Request(settings, id, new Statement("", Vector.empty), params, read = false, insert = Some(new Bytes(out.toByteArray)), trace = options.query.trace)
+      val write  = Request(settings, id, new Statement("", Vector.empty), params, read = false, insert = Some(out), trace = options.query.trace)
       if !acquired then begin(options.query)
       empty(start(write, id, sent = () => sent = true)._2)
       release()

@@ -52,8 +52,8 @@ private final class Exchange(client: CloseableHttpClient, request: HttpRequest) 
     request.headers.foreach { (name, value) => post.addHeader(name, value) }
     post.setEntity(
       new InputStreamEntity(
-        new ByteArrayInputStream(request.body.data),
-        request.body.length.toLong,
+        new ByteArrayInputStream(request.content, 0, request.length),
+        request.length.toLong,
         ContentType.parse(request.headers.find(_._1 == "Content-Type").get._2)
       )
     )
