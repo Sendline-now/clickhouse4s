@@ -74,16 +74,19 @@ object RowCodec:
     def value(index: Int, raw: Any): Any = values(index).decode(raw)
     def construct(row: Product): A       = mirror.fromProduct(row)
 
+private[clickhouse4s] abstract class Column:
+  def apply(index: Int): Any
+
 private[clickhouse4s] final class Projection[A](decoder: RowDecoder[A], indices: Array[Int], header: Vector[Field]) extends Product:
-  private var columns: Array[Int => Any]         = Array.empty
-  private var offset                             = 0
-  def canEqual(that: Any): Boolean               = false
-  def productArity: Int                          = indices.length
-  def productElement(index: Int): Any            =
+  private var columns: Array[Column]         = Array.empty
+  private var offset                         = 0
+  def canEqual(that: Any): Boolean           = false
+  def productArity: Int                      = indices.length
+  def productElement(index: Int): Any        =
     val i = indices(index)
     try decoder.value(index, columns(i)(offset))
     catch case _: CharacterCodingException => throw CodecError(s"Invalid UTF-8 in column ${header(i).name}")
-  def at(data: Array[Int => Any], index: Int): A =
+  def at(data: Array[Column], index: Int): A =
     columns = data
     offset = index
     decoder.construct(this)

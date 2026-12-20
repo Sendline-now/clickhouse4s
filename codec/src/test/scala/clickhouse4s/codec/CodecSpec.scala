@@ -180,7 +180,7 @@ final class CodecSpec extends AnyWordSpec, Matchers:
     }
     "derive a hundred columns without increasing the compiler inline limit" in {
       val codec   = summon[RowCodec[WideRow]]
-      val columns = Array.tabulate[Int => Any](100)(i => _ => i)
+      val columns = Array.tabulate[Column](100)(i => _ => i)
       val row     = codec.bind(codec.fields, identity).at(columns, 0)
       row.field99 shouldBe 99
       codec.field(row, 39) shouldBe 39
@@ -193,7 +193,7 @@ final class CodecSpec extends AnyWordSpec, Matchers:
     "bind by name and decode without changing the constructor order" in {
       val codec   = summon[RowDecoder[Pair]]
       val plan    = codec.bind(codec.fields.reverse, identity)
-      val columns = Array[Int => Any](i => if i == 0 then null else "ok", _ => -1L)
+      val columns = Array[Column](i => if i == 0 then null else "ok", _ => -1L)
       plan.at(columns, 0).value shouldBe None
       plan.at(columns, 1).value shouldBe Some("ok")
       plan.at(columns, 0).id.toBigInt shouldBe UInt64.maxValue
@@ -359,5 +359,24 @@ final class CodecSpec extends AnyWordSpec, Matchers:
       in.resetLimit()
       an[EOFException] should be thrownBy in.byte()
       a[CodecError] should be thrownBy new BinaryInput(new ByteArrayInputStream(Array.fill[Byte](10)(-1)), 10).unsigned()
+    }
+
+    "read whole integers over short reads and after a look ahead, and not past the limit or the end" in {
+      val out   = new BinaryOutput(64)
+      out.int(-2)
+      out.long(Long.MinValue + 7)
+      out.int(1)
+      val input = new ByteArrayInputStream(out.toByteArray):
+        override def read(b: Array[Byte], off: Int, len: Int): Int = super.read(b, off, math.min(len, 3))
+      val in    = new BinaryInput(input, 12)
+      in.hasData shouldBe true
+      in.int() shouldBe -2
+      in.hasData shouldBe true
+      in.long() shouldBe Long.MinValue + 7
+      a[CodecError] should be thrownBy in.int()
+      val cut   = new BinaryInput(new ByteArrayInputStream(out.toByteArray.take(14)), 64)
+      cut.int() shouldBe -2
+      cut.long() shouldBe Long.MinValue + 7
+      an[EOFException] should be thrownBy cut.int()
     }
   }

@@ -36,9 +36,35 @@ private[clickhouse4s] final class BinaryInput(in: InputStream, maxBytes: Int):
     case 1 => true
     case _ => throw CodecError("Invalid boolean")
 
+  private val word = new Array[Byte](8)
+
+  private def fill(n: Int): Unit =
+    if n > remaining then throw CodecError("Wire size limit exceeded")
+    budget -= n
+    remaining -= n
+    var offset = 0
+    if pending >= 0
+    then
+      word(0) = pending.toByte
+      pending = -1
+      offset = 1
+    while offset < n do
+      val count = in.read(word, offset, n - offset)
+      if count <= 0 then throw EOFException("Truncated response")
+      offset += count
+  end fill
+
+  private def intAt(i: Int): Int = (word(i) & 255) | ((word(i + 1) & 255) << 8) | ((word(i + 2) & 255) << 16) | (word(i + 3) << 24)
+
   def short(): Int = byte() | (byte() << 8)
-  def int(): Int   = short() | (short() << 16)
-  def long(): Long = (int().toLong & 0xffffffffL) | (int().toLong << 32)
+
+  def int(): Int =
+    fill(4)
+    intAt(0)
+
+  def long(): Long =
+    fill(8)
+    (intAt(0).toLong & 0xffffffffL) | (intAt(4).toLong << 32)
 
   def unsigned(): Long =
     var bits  = 0L
