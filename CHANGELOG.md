@@ -8,11 +8,11 @@ A patch release. Binary compatible with 0.2.0, 0.2.1 and 0.2.2, which MiMa check
 
 ### Changed
 
-* **Reading rows allocates about a quarter less memory, and rows read over HTTP decode a quarter faster.** A column of a
-  Native block is read without an object for each row index, and an array, a tuple and a `List` field are built without
-  a collection in between. Over HTTP a column is read by a reader picked once for its type, where every value was
-  matched against the type, and a whole integer is taken from the stream at once and not byte by byte. The numbers are
-  in [BENCHMARKS.md](BENCHMARKS.md).
+* **Reading rows allocates a fifth to a quarter less memory, and rows read over HTTP decode a fifth faster.** A column
+  of a Native block is read without an object for each row index, and an array, a tuple and a `List` field are built
+  without a collection in between. Over HTTP a column is read by a reader picked once for its type, where every value
+  was matched against the type, and a whole integer is taken from the stream at once and not byte by byte. The numbers
+  are in [BENCHMARKS.md](BENCHMARKS.md).
 * **An HTTP insert sends the rows from the buffer they were encoded into.** It copied the batch first. With gzip or
   zstd the rows are compressed from that buffer. The Apache and http4s adapters send it as it is; the sttp adapter and
   a transport of your own still get a copy from `HttpRequest.body`.
