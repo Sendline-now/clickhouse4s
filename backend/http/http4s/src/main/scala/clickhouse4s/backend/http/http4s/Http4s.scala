@@ -1,6 +1,6 @@
 package clickhouse4s.backend.http.http4s
 
-import fs2.Stream
+import fs2.{Chunk, Stream}
 import cats.effect.kernel.Async
 import org.http4s.client.Client
 import org.typelevel.ci.CIString
@@ -17,7 +17,9 @@ object Http4s:
       new StreamingExchange[F, Stream[F, Byte], Unit](bridge):
         def send(receive: (HttpResponseHead, Stream[F, Byte]) => F[Unit]): F[Unit] =
           val headers  = request.headers.map { (k, v) => Header.Raw(CIString(k), v) }
-          val outgoing = Request[F](Method.POST, Uri.unsafeFromString(request.uri.toASCIIString)).withEntity(request.body.data).transformHeaders(_ ++ Headers(headers))
+          val outgoing = Request[F](Method.POST, Uri.unsafeFromString(request.uri.toASCIIString))
+            .withEntity(Chunk.array(request.content, 0, request.length))
+            .transformHeaders(_ ++ Headers(headers))
           client.run(outgoing).use { response =>
             val values = response.headers.headers.iterator.map(h => h.name.toString -> h.value).toVector
             receive(new HttpResponseHead(response.status.code, values), response.body)

@@ -16,13 +16,15 @@ enum HttpCompression(val encoding: String):
   case Gzip extends HttpCompression("gzip")
   case Zstd extends HttpCompression("zstd")
 
-  private[http] def encode(bytes: Bytes): Bytes = this match
-    case Off  => bytes
-    case Zstd => ZstdCodec.encode(bytes)
+  private[http] def encode(uri: URI, headers: Vector[(String, String)], rows: BinaryOutput): HttpRequest = this match
+    case Off  => new HttpRequest(uri, headers, rows.bytes, rows.sizeInBytes)
+    case Zstd =>
+      val packed = new Array[Byte](ZstdCodec.capacity(rows.sizeInBytes))
+      new HttpRequest(uri, headers, packed, ZstdCodec.compress(rows.bytes, 0, rows.sizeInBytes, packed, 0))
     case Gzip =>
-      val out = new java.io.ByteArrayOutputStream()
-      scala.util.Using.resource(new java.util.zip.GZIPOutputStream(out))(_.write(bytes.data))
-      new Bytes(out.toByteArray)
+      val packed = new BinaryOutput(Int.MaxValue, initial = math.max(256, rows.sizeInBytes / 4))
+      scala.util.Using.resource(new java.util.zip.GZIPOutputStream(packed))(_.write(rows.bytes, 0, rows.sizeInBytes))
+      new HttpRequest(uri, headers, packed.bytes, packed.sizeInBytes)
 
 final case class HttpSettings(
     endpoint: URI,
@@ -96,7 +98,7 @@ private[http] object Request:
       statement: Statement,
       options: Vector[(String, String)],
       read: Boolean,
-      insert: Option[Bytes] = None,
+      insert: Option[BinaryOutput] = None,
       trace: Option[TraceContext] = None
   ): HttpRequest =
     val url                                     = new StringBuilder(settings.endpoint.toASCIIString)
@@ -132,7 +134,8 @@ private[http] object Request:
     ) ++ Option.when(compress && insert.isDefined)("Content-Encoding" -> settings.compression.encoding) ++ Option.when(read)(
       "X-ClickHouse-Format" -> format
     ) ++ trace.toVector.flatMap(t => Vector("traceparent" -> t.parent) ++ Option.when(t.state.nonEmpty)("tracestate" -> t.state))
-    val body                                    =
+    val uri                                     = URI.create(url.result())
+    def query: Bytes                            =
       if multipart
       then
         val out                                     = new BinaryOutput(settings.limits.maxBytes)
@@ -146,7 +149,13 @@ private[http] object Request:
         }
         out.raw(s"--$boundary--\r\n".getBytes(UTF_8))
         new Bytes(out.toByteArray)
-      else insert.getOrElse(new Bytes(statement.text.getBytes(UTF_8)))
-    require(body.length <= settings.limits.maxBytes, "HTTP request too large")
-    new HttpRequest(URI.create(url.result()), headers, if insert.nonEmpty then settings.compression.encode(body) else body)
+      else new Bytes(statement.text.getBytes(UTF_8))
+    insert match
+      case Some(rows) =>
+        require(rows.sizeInBytes <= settings.limits.maxBytes, "HTTP request too large")
+        settings.compression.encode(uri, headers, rows)
+      case None       =>
+        val body = query
+        require(body.length <= settings.limits.maxBytes, "HTTP request too large")
+        new HttpRequest(uri, headers, body)
   end apply
