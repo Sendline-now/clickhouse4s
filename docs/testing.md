@@ -14,7 +14,7 @@ sbt "testFull; examples/compile"
 
 ## Test a transport
 
-Add `"now.sendline" %% "clickhouse4s-http-testkit" % "0.2.2" % Test` to your dependencies. The shared HTTP script exercises encoding,
+Add `"now.sendline" %% "clickhouse4s-http-testkit" % "0.2.3" % Test` to your dependencies. The shared HTTP script exercises encoding,
 redirects, delayed headers, stalled reads, a late failure inside a successful response, metadata,
 commands, batch writes, refusal before connect and broken acknowledgements. Here is the
 Apache adapter check.
