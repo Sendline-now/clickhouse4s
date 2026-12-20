@@ -107,7 +107,7 @@ sizes and checksums before decompression. TLS settings are independent.
 For ZSTD on either transport, add the optional runtime dependency to your application.
 
 ```scala
-libraryDependencies += "com.github.luben" % "zstd-jni" % "1.5.7-6"
+libraryDependencies += "com.github.luben" % "zstd-jni" % "1.5.7-29"
 ```
 
 ## Block limits

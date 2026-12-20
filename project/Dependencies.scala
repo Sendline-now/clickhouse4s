@@ -20,7 +20,7 @@ object Dependencies {
     val lz4            = "1.16.0"
     val clickhouseJava = "0.11.3"
 
-    val apacheHttpClient = "5.6.6"
+    val apacheHttpClient = "5.7"
     val http4s           = "0.23.39"
     val sttp             = "4.1.6"
 
