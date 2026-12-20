@@ -1,7 +1,7 @@
 package clickhouse4s.backend.native
 
 import java.io.EOFException
-import java.net.{InetAddress, ServerSocket}
+import java.net.{InetAddress, ServerSocket, SocketTimeoutException}
 import java.util.concurrent.{CompletableFuture, TimeUnit}
 
 import scala.util.Using
@@ -20,6 +20,9 @@ private final case class NumberRow(n: Long) derives RowEncoder
 private final case class LabelRow(label: String) derives RowEncoder
 
 final class ProtocolSpec extends AnyWordSpec, Matchers:
+  private val Silence = -2
+  private val Cancel  = 3
+
   private def peer(revision: Int)(server: NativePeer => Unit)(client: Session => org.scalatest.Assertion): org.scalatest.Assertion =
     Using.resource(new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) { listener =>
       listener.setSoTimeout(5000)
@@ -220,13 +223,13 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
     "allow continuous progress beyond the inactivity timeout" in {
       peer(54460) { remote =>
         remote.request()
-        (0 until 8).foreach { _ =>
-          Thread.sleep(70)
+        (0 until 30).foreach { _ =>
+          Thread.sleep(50)
           remote.progress()
         }
         remote.end()
       } { session =>
-        val result = session.execute(sql"OPTIMIZE TABLE events".render, QueryOptions(idleTimeout = Some(350.millis), timeout = Some(3.seconds)))
+        val result = session.execute(sql"OPTIMIZE TABLE events".render, QueryOptions(idleTimeout = Some(1.second), timeout = Some(5.seconds)))
         result.queryId should not be null
       }
     }
@@ -234,11 +237,14 @@ final class ProtocolSpec extends AnyWordSpec, Matchers:
     "enforce the wall budget even with progress and a separate inactivity bound" in {
       peer(54460) { remote =>
         remote.request()
-        (0 until 3).foreach { _ =>
-          Thread.sleep(60)
-          remote.progress()
-        }
-        remote.cancel()
+        remote.socket.setSoTimeout(60)
+        val patience = 4.seconds.fromNow
+        var packet   = Silence
+        while packet == Silence && patience.hasTimeLeft() do
+          try packet = remote.socket.getInputStream.read()
+          catch case _: SocketTimeoutException => remote.progress()
+        require(packet == Cancel)
+        remote.socket.setSoTimeout(5000)
         remote.expectClosed()
       } { session =>
         val error = intercept[java.util.concurrent.TimeoutException] {
