@@ -224,9 +224,9 @@ The same server and the same table of events for every client. Time of one opera
 
 | Operation | client-v2 | JDBC | crobox | **clickhouse4s**, Native | **clickhouse4s**, HTTP |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Read 10,000 rows | 10.5 ms | 13.4 ms | 41.2 ms | 8.30 ms | 11.6 ms |
-| Stream 1,000,000 rows | 673 ms | 951 ms | 2.48 s | 594 ms | 1.04 s |
-| Insert 10,000 rows | 7.80 ms | 52.6 ms | 39.8 ms | 9.39 ms | 11.7 ms |
+| Read 10,000 rows | 10.4 ms | 13.2 ms | 40.7 ms | 7.75 ms | 11.0 ms |
+| Stream 1,000,000 rows | 664 ms | 974 ms | 2.60 s | 575 ms | 1.05 s |
+| Insert 10,000 rows | 7.58 ms | 52.1 ms | 36.2 ms | 9.34 ms | 11.2 ms |
 
 <!-- /report -->
 
