@@ -16,6 +16,7 @@ A patch release. Binary compatible with 0.2.0, 0.2.1 and 0.2.2, which MiMa check
 * **An HTTP insert sends the rows from the buffer they were encoded into.** It copied the batch first. With gzip or
   zstd the rows are compressed from that buffer. The Apache and http4s adapters send it as it is; the sttp adapter and
   a transport of your own still get a copy from `HttpRequest.body`.
+* Apache HttpClient 5.7.
 
 ### Added
 
