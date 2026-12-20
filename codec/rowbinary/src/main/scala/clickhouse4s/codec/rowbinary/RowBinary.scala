@@ -2,6 +2,8 @@ package clickhouse4s.codec.rowbinary
 
 import java.io.InputStream
 
+import scala.collection.immutable.ArraySeq
+
 import clickhouse4s.codec.*
 
 final case class RowLimits(maxBytes: Int = 67108864, maxColumns: Int = 4096, maxStringBytes: Int = 8388608, maxElements: Int = 1048576):
@@ -13,8 +15,9 @@ private[clickhouse4s] final class RowBinary(input: InputStream, limits: RowLimit
   if size == 0 then throw CodecError("Empty RowBinary header")
   private val names         = Vector.fill(size)(in.metadata())
   val fields: Vector[Field] = names.map(name => Field(name, DataType.parse(in.metadata())))
+  private val readers       = Array.tabulate(size)(i => reader(fields(i).dataType))
   private val current       = new Array[Any](size)
-  private val columns       = Array.tabulate[Int => Any](size)(i => _ => current(i))
+  private val columns       = Array.tabulate[Column](size)(i => _ => current(i))
   private var remaining     = 0
 
   def hasNext: Boolean = in.hasData
@@ -30,21 +33,54 @@ private[clickhouse4s] final class RowBinary(input: InputStream, limits: RowLimit
     remaining = limits.maxElements
     var i = 0
     while i < size do
-      current(i) = value(fields(i).dataType)
+      current(i) = readers(i).read()
       i += 1
 
-  private def value(t: DataType): Any = t.logical match
-    case DataType.Nullable(inner) => if in.bool() then null else value(inner)
-    case DataType.Array(inner)    =>
-      val count = in.count(remaining)
-      remaining -= count
-      Vector.fill(count)(value(inner))
-    case DataType.Map(k, v)       =>
-      val count = in.count(remaining)
-      remaining -= count
-      Vector.fill(count)(Array[Any](value(k), value(v)))
-    case DataType.Tuple(types)    => Array.tabulate[Any](types.length)(i => value(types(i)))
-    case scalar                   => Scalar.read(in, scalar, limits.maxStringBytes)
+  private def reader(t: DataType): Cell = t.logical match
+    case DataType.Nullable(inner)         =>
+      val present = reader(inner)
+      () => if in.bool() then null else present.read()
+    case DataType.Array(inner)            =>
+      val element = reader(inner)
+      () => several(element)
+    case DataType.Map(k, v)               =>
+      val key   = reader(k)
+      val value = reader(v)
+      val entry = new Cell:
+        def read(): Any = Array[Any](key.read(), value.read())
+      () => several(entry)
+    case DataType.Tuple(types)            =>
+      val members = types.iterator.map(reader).toArray
+      () =>
+        val tuple = new Array[Any](members.length)
+        var i     = 0
+        while i < tuple.length do
+          tuple(i) = members(i).read()
+          i += 1
+        tuple
+    case DataType.String | DataType.JSON  => () => in.payload(limits.maxStringBytes)
+    case DataType.Int64 | DataType.UInt64 => () => in.long()
+    case DataType.Int32                   => () => in.int()
+    case DataType.Float64                 => () => java.lang.Double.longBitsToDouble(in.long())
+    case DataType.Bool                    => () => in.bool()
+    case scalar                           => () => Scalar.read(in, scalar, limits.maxStringBytes)
+
+  private def several(element: Cell): Vector[Any] =
+    val count = in.count(remaining)
+    remaining -= count
+    if count == 0
+    then Vector.empty
+    else
+      val items = new Array[AnyRef](count)
+      var i     = 0
+      while i < count do
+        items(i) = element.read().asInstanceOf[AnyRef]
+        i += 1
+      Vector.from(ArraySeq.unsafeWrapArray(items))
+  end several
+
+private abstract class Cell:
+  def read(): Any
 
 private[clickhouse4s] object RowBinary:
   private val Small = 32

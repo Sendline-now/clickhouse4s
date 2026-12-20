@@ -92,7 +92,16 @@ object ValueCodec:
   given uint256Codec: ValueCodec[UInt256] = scalar(DataType.UInt256)
 
   given listCodec: [A] => (inner: ValueCodec[A]) => ValueCodec[List[A]] =
-    instance(DataType.Array(inner.dataType))(_.asInstanceOf[Vector[Any]].iterator.map(inner.decode).toList, packed(inner))
+    instance(DataType.Array(inner.dataType))(unpacked(inner), packed(inner))
+
+  private def unpacked[A](inner: ValueCodec[A])(raw: Any): List[A] =
+    val values = raw.asInstanceOf[Vector[Any]]
+    var list   = List.empty[A]
+    var i      = values.length - 1
+    while i >= 0 do
+      list = inner.decode(values(i)) :: list
+      i -= 1
+    list
 
   private def packed[A](inner: ValueCodec[A])(values: List[A]): Vector[Any] =
     if values.isEmpty then Vector.empty
@@ -152,8 +161,13 @@ object ValueCodec:
   private[codec] def tuple[T <: Tuple](members: Array[ValueCodec[?]]): ValueCodec[T] =
     instance(DataType.Tuple(members.iterator.map(_.dataType).toVector))(
       raw =>
-        val values = raw.asInstanceOf[Array[Any]]
-        Tuple.fromArray(Array.tabulate[Any](members.length)(i => members(i).decode(values(i)))).asInstanceOf[T]
+        val values  = raw.asInstanceOf[Array[Any]]
+        val decoded = new Array[Object](members.length)
+        var i       = 0
+        while i < decoded.length do
+          decoded(i) = members(i).decode(values(i)).asInstanceOf[Object]
+          i += 1
+        Tuple.fromArray(decoded).asInstanceOf[T]
       ,
       tuple => Array.tabulate[Any](members.length)(i => members(i).asInstanceOf[ValueCodec[Any]].encode(tuple.productElement(i)))
     )
