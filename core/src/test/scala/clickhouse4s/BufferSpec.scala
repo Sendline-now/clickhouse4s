@@ -131,6 +131,7 @@ final class BufferSpec extends AnyWordSpec, Matchers:
       (3 to 5).foreach(i => buffer.offer(Event(i)) shouldBe true)
       release.countDown()
       eventually(buffer.stats.pending == 0) shouldBe true
+      eventually(losses.asScala.count(_.reason.isInstanceOf[LossReason.Failed]) == 2) shouldBe true
       val stats   = buffer.stats
       stats.unknown shouldBe 2
       stats.failed shouldBe 3
