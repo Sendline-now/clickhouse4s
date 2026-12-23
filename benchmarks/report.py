@@ -62,7 +62,7 @@ def clock(values):
 
 
 def sizes(values):
-    return [scaled([value], [(1 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB"), (1, "B")])[0] for value in values]
+    return [scaled([value], [(1e9, "GB"), (1e6, "MB"), (1e3, "KB"), (1, "B")])[0] for value in values]
 
 
 def table(corner, columns, rows):

@@ -16,13 +16,13 @@ so lower is better**.
 <!-- /report -->
 
 * **Reading 10,000 rows into case classes:** 7.8 ms with clickhouse4s over Native, 10.4 ms with the official
-  client-v2, 13.2 ms with JDBC and 40.7 ms with crobox. clickhouse4s allocates the least, 15.8 MB against 17.1 MB with
+  client-v2, 13.2 ms with JDBC and 40.7 ms with crobox. clickhouse4s allocates the least, 16.6 MB against 17.9 MB with
   client-v2.
 * **Streaming 1,000,000 rows:** 0.58 s with clickhouse4s over Native and 0.66 s with client-v2. JDBC takes 0.97 s and
-  crobox 2.60 s. clickhouse4s leaves the least garbage, 1.6 GB against 1.7 GB with client-v2, and crobox leaves 10 GB.
+  crobox 2.60 s. clickhouse4s leaves the least garbage, 1.7 GB against 1.8 GB with client-v2, and crobox leaves 11 GB.
 * **A single row and the GROUP BY:** every client takes 2.1 to 2.4 ms and 3.9 to 4.2 ms. The server does that work.
 * **Inserting 10,000 rows:** client-v2 is the fastest, 7.6 ms against 9.3 ms with clickhouse4s over Native, which
-  allocates the least: 4.0 MB against 7.1 MB. JDBC and crobox take 36 to 52 ms and about 100 MB, because they send the
+  allocates the least: 4.2 MB against 7.4 MB. JDBC and crobox take 36 to 52 ms and about 100 MB, because they send the
   rows as text.
 
 On this page:
@@ -112,12 +112,12 @@ To keep the comparison fair:
 
 | Operation | client-v2 | JDBC | crobox | **clickhouse4s**, Native | **clickhouse4s**, HTTP |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Read one row by key | 40.8 KB | 102 KB | 73.4 KB | 62.6 KB | 149 KB |
-| Read 10,000 rows | 17.1 MB | 19.0 MB | 90.5 MB | 15.8 MB | 16.2 MB |
-| Stream 1,000,000 rows | 1.68 GB | 1.75 GB | 10.1 GB | 1.56 GB | 1.62 GB |
-| GROUP BY over 1,000,000 rows | 32.7 KB | 96.0 KB | 77.8 KB | 43.4 KB | 135 KB |
-| Insert one row | 26.3 KB | 96.6 KB | 61.7 KB | 66.7 KB | 74.3 KB |
-| Insert 10,000 rows | 7.10 MB | 104 MB | 95.2 MB | 3.97 MB | 6.92 MB |
+| Read one row by key | 41.8 KB | 105 KB | 75.2 KB | 64.1 KB | 152 KB |
+| Read 10,000 rows | 17.9 MB | 19.9 MB | 94.9 MB | 16.6 MB | 17.0 MB |
+| Stream 1,000,000 rows | 1.81 GB | 1.87 GB | 10.8 GB | 1.68 GB | 1.74 GB |
+| GROUP BY over 1,000,000 rows | 33.5 KB | 98.3 KB | 79.7 KB | 44.4 KB | 138 KB |
+| Insert one row | 27.0 KB | 98.9 KB | 63.2 KB | 68.3 KB | 76.0 KB |
+| Insert 10,000 rows | 7.44 MB | 109 MB | 99.9 MB | 4.16 MB | 7.25 MB |
 
 <!-- /report -->
 
@@ -127,20 +127,21 @@ To keep the comparison fair:
   the time, and the clients are within 0.6 ms of each other. With 10,000 rows the slowest read is five times the
   fastest.
 * **Reads: clickhouse4s over Native is the fastest.** A quarter faster than client-v2 on 10,000 rows and 13% faster on
-  the stream, and 40% faster than JDBC on both. It also allocates the least: 15.8 MB for the 10,000 rows against
-  17.1 MB with client-v2, and 1.56 GB against 1.68 GB for the stream.
+  the stream, and 40% faster than JDBC on both. It also allocates the least: 16.6 MB for the 10,000 rows against
+  17.9 MB with client-v2, and 1.68 GB against 1.81 GB for the stream.
 * **Inserts: client-v2 is the fastest.** It writes 10,000 rows in 7.6 ms, against 9.3 ms with clickhouse4s over Native
-  and 11.2 ms over HTTP. clickhouse4s over Native allocates the least for them, 4.0 MB against 7.1 MB. On one row
+  and 11.2 ms over HTTP. clickhouse4s over Native allocates the least for them, 4.2 MB against 7.4 MB. On one row
   client-v2 is 0.3 to 0.5 ms faster than clickhouse4s on either transport.
 * **JDBC writes a batch as SQL text.** With the driver's defaults, `executeBatch` sends an `INSERT ... VALUES`
-  statement that the server has to parse, so 10,000 rows take 52.1 ms and 104 MB. The driver has a binary writer behind
+  statement that the server has to parse, so 10,000 rows take 52.1 ms and 109 MB. The driver has a binary writer behind
   its beta setting `beta.row_binary_for_simple_insert`; it is not used here.
-* **crobox moves JSON text both ways.** Reading 10,000 rows takes 40.7 ms and 90 MB, five times clickhouse4s over
-  Native, and the stream leaves 10 GB of garbage.
+* **crobox moves JSON text both ways.** Reading 10,000 rows takes 40.7 ms and 95 MB, five times clickhouse4s over
+  Native, and the stream leaves 11 GB of garbage.
 * **A network between the client and the server** adds the same time to every client, so the differences in time
   shrink. The memory stays the same.
 
 The memory column is what the client allocates in the JVM. It leaves out the server.
+Memory is in decimal units: 1 KB is 1,000 bytes.
 
 ## Native or HTTP
 
@@ -150,7 +151,7 @@ and receives column blocks, the server's own format. HTTP sends rows in `RowBina
 
 * **Native reads faster.** 10,000 rows take 7.8 ms against 11.0 ms over HTTP, and the stream takes 0.58 s against
   1.05 s. Both allocate about the same.
-* **Native writes a batch faster.** 10,000 rows take 9.3 ms and 4.0 MB over Native, 11.2 ms and 6.9 MB over HTTP. One
+* **Native writes a batch faster.** 10,000 rows take 9.3 ms and 4.2 MB over Native, 11.2 ms and 7.3 MB over HTTP. One
   row is 0.2 ms faster over HTTP, which sends the query and the rows in one request.
 * **Single reads and the GROUP BY are level**, within 0.1 ms.
 
@@ -166,8 +167,8 @@ A wire format turns the bytes from the server into your class and back. There is
 
 | Format | Read: time | Read: memory | Write: time | Write: memory |
 | --- | ---: | ---: | ---: | ---: |
-| Native block, used over TCP | 2.93 ms | 14.0 MB | 2.78 ms | 6.30 MB |
-| RowBinary, used over HTTP | 3.39 ms | 14.1 MB | 2.64 ms | 6.01 MB |
+| Native block, used over TCP | 2.93 ms | 14.7 MB | 2.78 ms | 6.60 MB |
+| RowBinary, used over HTTP | 3.39 ms | 14.8 MB | 2.64 ms | 6.30 MB |
 
 <!-- /report -->
 
@@ -179,8 +180,8 @@ about a third of "Read 10,000 rows" in the client table on both transports: 2.9 
 11.0 ms over HTTP. The rest is the server and the transport.
 
 Encoding is under a third of "Insert 10,000 rows": 2.8 of 9.3 ms over Native. The benchmark here writes into a
-buffer that starts small and grows, so it allocates 6.3 MB. A transport sizes the buffer from the rows first, which is
-why the whole insert over Native allocates 4.0 MB.
+buffer that starts small and grows, so it allocates 6.6 MB. A transport sizes the buffer from the rows first, which is
+why the whole insert over Native allocates 4.2 MB.
 
 ## Choosing a runtime
 
@@ -214,12 +215,12 @@ The memory of each runtime, for the record:
 
 | Operation | cats-effect | ZIO | rapid | Kyo |
 | --- | ---: | ---: | ---: | ---: |
-| Read one row by key | 62.6 KB | 62.9 KB | 58.0 KB | 62.7 KB |
-| Read 10,000 rows | 15.8 MB | 15.8 MB | 15.8 MB | 15.8 MB |
-| Stream 1,000,000 rows | 1.56 GB | 1.56 GB | 1.69 GB | 1.57 GB |
-| GROUP BY over 1,000,000 rows | 43.4 KB | 43.7 KB | 39.0 KB | 43.7 KB |
-| Insert one row | 66.7 KB | 66.9 KB | 62.0 KB | 66.8 KB |
-| Insert 10,000 rows | 3.97 MB | 3.97 MB | 3.97 MB | 3.97 MB |
+| Read one row by key | 64.1 KB | 64.4 KB | 59.4 KB | 64.2 KB |
+| Read 10,000 rows | 16.6 MB | 16.6 MB | 16.6 MB | 16.6 MB |
+| Stream 1,000,000 rows | 1.68 GB | 1.68 GB | 1.82 GB | 1.69 GB |
+| GROUP BY over 1,000,000 rows | 44.4 KB | 44.8 KB | 39.9 KB | 44.7 KB |
+| Insert one row | 68.3 KB | 68.5 KB | 63.5 KB | 68.4 KB |
+| Insert 10,000 rows | 4.16 MB | 4.16 MB | 4.16 MB | 4.16 MB |
 
 <!-- /report -->
 
@@ -235,11 +236,11 @@ it over Native TCP on cats-effect:
 
 | Insert | Time | Memory |
 | --- | ---: | ---: |
-| One row, `values` without `prepare` | 2.99 ms | 106 KB |
-| One row, a prepared writer | 2.48 ms | 66.0 KB |
-| 10,000 rows, a prepared writer | 9.44 ms | 3.97 MB |
-| 10,000 rows through `buffered`, batches of 500 | 58.4 ms | 6.25 MB |
-| 10,000 rows through `buffered`, one batch | 10.7 ms | 5.14 MB |
+| One row, `values` without `prepare` | 2.99 ms | 108 KB |
+| One row, a prepared writer | 2.48 ms | 67.5 KB |
+| 10,000 rows, a prepared writer | 9.44 ms | 4.16 MB |
+| 10,000 rows through `buffered`, batches of 500 | 58.4 ms | 6.55 MB |
+| 10,000 rows through `buffered`, one batch | 10.7 ms | 5.39 MB |
 
 <!-- /report -->
 
