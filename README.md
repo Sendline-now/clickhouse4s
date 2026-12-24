@@ -41,8 +41,8 @@ Add one transport and one runtime. This example uses Native TCP and `cats-effect
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "clickhouse4s-native" % "0.2.0", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
-  "now.sendline" %% "clickhouse4s-cats"   % "0.2.0", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid
+  "now.sendline" %% "clickhouse4s-native" % "0.2.3", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
+  "now.sendline" %% "clickhouse4s-cats"   % "0.2.3", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid
 )
 ```
 
@@ -178,7 +178,7 @@ Use one backend or [group equivalent replicas](docs/connecting.md#multiple-hosts
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "clickhouse4s-<module>" % "0.2.0"
+"now.sendline" %% "clickhouse4s-<module>" % "0.2.3"
 ```
 
 | | Module | What it gives you |
@@ -218,8 +218,20 @@ and [Changelog](CHANGELOG.md) for the changes per release.
 
 ## Benchmarks
 
-[Benchmarks](BENCHMARKS.md) has the decoding throughput and allocations of both wire formats, and how to measure them
-on your hardware.
+The same server and the same table of events for every client. Time of one operation, lower is better:
+
+<!-- report:readme -->
+
+| Operation | client-v2 | JDBC | crobox | **clickhouse4s**, Native | **clickhouse4s**, HTTP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read 10,000 rows | 10.4 ms | 13.2 ms | 40.7 ms | 7.75 ms | 11.0 ms |
+| Stream 1,000,000 rows | 664 ms | 974 ms | 2.60 s | 575 ms | 1.05 s |
+| Insert 10,000 rows | 7.58 ms | 52.1 ms | 36.2 ms | 9.34 ms | 11.2 ms |
+
+<!-- /report -->
+
+[Benchmarks](BENCHMARKS.md) has the memory, single rows, a GROUP BY, the two wire formats, the four runtimes and how to
+reproduce the run.
 
 ## Design notes
 

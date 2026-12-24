@@ -4,6 +4,8 @@ import java.util.UUID
 import java.time.{Instant, LocalDate}
 import java.net.{Inet4Address, Inet6Address, InetAddress}
 
+import scala.collection.immutable.ArraySeq
+
 import clickhouse4s.codec.*
 
 final case class BlockLimits(
@@ -15,7 +17,7 @@ final case class BlockLimits(
 ):
   require(maxBytes > 0 && maxRows > 0 && maxColumns > 0 && maxStringBytes > 0 && maxDecodedBytes > 0)
 
-private[clickhouse4s] final class Block(val fields: Vector[Field], val rows: Int, val columns: Array[Int => Any])
+private[clickhouse4s] final class Block(val fields: Vector[Field], val rows: Int, val columns: Array[Column])
 
 private[clickhouse4s] object Block:
   def read(in: BinaryInput, limits: BlockLimits = BlockLimits()): Block =
@@ -31,7 +33,7 @@ private[clickhouse4s] object Block:
     val rows    = in.count(limits.maxRows)
     if size == 0 && rows != 0 then throw CodecError("Rows without columns")
     in.check(size.toLong * 3)
-    val columns = new Array[Int => Any](size)
+    val columns = new Array[Column](size)
     val reader  = new ColumnReader(in, limits)
     val fields  = Vector.tabulate(size) { i =>
       val name = in.metadata()
@@ -58,6 +60,7 @@ private[clickhouse4s] object Block:
   def write[A](out: BinaryOutput, fields: Vector[Field], encoder: RowEncoder[A], rows: Vector[A], limits: BlockLimits = BlockLimits()): Unit =
     require(rows.length <= limits.maxRows && fields.length <= limits.maxColumns, "Batch too large")
     header(out, fields.length, rows.length)
+    val items = rows.toArray[Any]
     fields.indices.foreach { i =>
       val field = fields(i)
       out.string(field.name)
@@ -75,7 +78,7 @@ private[clickhouse4s] object Block:
             rows.length,
             j => {
               row = j
-              encoder.field(rows(j), i)
+              encoder.field(items(j).asInstanceOf[A], i)
             }
           )
         catch
@@ -106,7 +109,7 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
     if n < 0 || n > Int.MaxValue then throw CodecError("Invalid column size")
     n.toInt
 
-  private def dense[A: scala.reflect.ClassTag](n: Int)(value: => A): Int => Any =
+  private def dense[A: scala.reflect.ClassTag](n: Int)(value: => A): Column =
     val array = Array.fill(n)(value)
     i => array(i)
 
@@ -117,7 +120,7 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
     in.readFully(bytes, 0, bytes.length)
     java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
 
-  def read(t: DataType, n: Int): Int => Any =
+  def read(t: DataType, n: Int): Column =
     val width = t match
       case DataType.Int8 | DataType.Bool | DataType.Nullable(_)                                                 => 1
       case DataType.Int16 | DataType.UInt8                                                                      => 2
@@ -158,8 +161,14 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
         dense(n)(Numbers.integer(in, bytes))
       case DataType.Map(k, v)                                                    => read(DataType.Array(DataType.Tuple(Vector(k, v))), n)
       case DataType.Tuple(types)                                                 =>
-        val columns = types.map(tpe => read(tpe, n))
-        i => Array.tabulate[Any](columns.length)(j => columns(j)(i))
+        val columns = types.iterator.map(tpe => read(tpe, n)).toArray
+        i =>
+          val tuple = new Array[Any](columns.length)
+          var j     = 0
+          while j < tuple.length do
+            tuple(j) = columns(j)(i)
+            j += 1
+          tuple
       case DataType.Int8                                                         =>
         val data = fixed(n, 1)
         i => data.get(i * 1)
@@ -207,21 +216,32 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
         val values = read(inner, n)
         i => if nulls(i) then null else values(i)
       case DataType.Array(inner)                                                 =>
+        val offsets = new Array[Int](n)
         var last    = 0
-        val offsets = Array.fill(n) {
+        var row     = 0
+        while row < n do
           val end = bounded(in.long())
           if end < last then throw CodecError("Decreasing array offset")
           last = end
-          end
-        }
+          offsets(row) = end
+          row += 1
         val values  = read(inner, last)
         i =>
           val start = if i == 0 then 0 else offsets(i - 1)
-          Vector.tabulate(offsets(i) - start)(j => values(start + j))
+          val size  = offsets(i) - start
+          if size == 0
+          then Vector.empty
+          else
+            val items = new Array[AnyRef](size)
+            var j     = 0
+            while j < size do
+              items(j) = values(start + j).asInstanceOf[AnyRef]
+              j += 1
+            Vector.from(ArraySeq.unsafeWrapArray(items))
       case DataType.LowCardinality(inner)                                        => dictionary(inner, n)
   end read
 
-  private def dictionary(inner: DataType, n: Int): Int => Any =
+  private def dictionary(inner: DataType, n: Int): Column =
     if n == 0 then return _ => throw CodecError("Empty dictionary")
     val meta     = in.long()
     if (meta & ~3L) != 0x600L then throw CodecError("Unsupported dictionary flags")
@@ -232,14 +252,17 @@ private final class ColumnReader(in: BinaryInput, limits: BlockLimits):
     val nullable = actual != inner
     val values   = read(actual, count)
     if in.long() != n.toLong then throw CodecError("Dictionary key count mismatch")
-    val keys     = Array.fill(n) {
-      val index = (meta & 3L).toInt match
+    val width    = (meta & 3L).toInt
+    val keys     = new Array[Int](n)
+    var row      = 0
+    while row < n do
+      val index = width match
         case 0 => in.byte()
         case 1 => in.short()
         case 2 => in.int()
         case _ => bounded(in.long())
       if index < 0 || index >= count then throw CodecError("Invalid dictionary key")
-      index
-    }
+      keys(row) = index
+      row += 1
     i => if nullable && keys(i) == 0 then null else values(keys(i))
   end dictionary

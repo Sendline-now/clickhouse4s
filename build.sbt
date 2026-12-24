@@ -1,7 +1,7 @@
 import Dependencies.Versions
 import com.typesafe.tools.mima.plugin.MimaKeys.mimaPreviousArtifacts
 
-lazy val binaryCompatibleWith = Set("0.1.0")
+lazy val binaryCompatibleWith = Set("0.1.0", "0.2.0", "0.2.1", "0.2.2")
 
 lazy val sourceLevel = settingKey[String]("Scala source level")
 
@@ -18,7 +18,7 @@ lazy val commonSettings = Seq(
   organizationHomepage     := Some(uri("https://oss.sendline.now/")),
   homepage                 := Some(uri("https://oss.sendline.now/clickhouse4s/")),
   description              := "Scala 3 client for ClickHouse over Native TCP and HTTP",
-  version                  := "0.2.0",
+  version                  := "0.2.3",
   versionScheme            := Some("semver-spec"),
   scalaVersion             := Versions.scala3,
   sourceLevel              := "3.9",
@@ -219,11 +219,19 @@ lazy val benchmarks = project
   .enablePlugins(JmhPlugin)
   .settings(commonSettings)
   .settings(unpublished)
+  .settings(Jmh / dependencyClasspath += Attributed.blank((Compile / packageBin).value))
+  .dependsOn(codecNative, codecRowBinary)
+
+lazy val clientBenchmarks = project
+  .in(file("benchmarks/client"))
+  .enablePlugins(JmhPlugin)
+  .settings(commonSettings)
+  .settings(unpublished)
   .settings(
     Jmh / dependencyClasspath += Attributed.blank((Compile / packageBin).value),
-    libraryDependencies ++= Dependencies.Benchmarks.all,
+    libraryDependencies ++= Dependencies.Benchmarks.clients,
   )
-  .dependsOn(native, httpApache, cats)
+  .dependsOn(benchmarks, native, httpApache, cats, zio, kyo, rapid)
 
 lazy val it = project
   .in(file("it"))

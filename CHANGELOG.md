@@ -2,6 +2,47 @@
 
 [← back to the README](README.md) · [compatibility](COMPATIBILITY.md)
 
+## 0.2.3
+
+A patch release. Binary compatible with 0.2.0, 0.2.1 and 0.2.2, which MiMa checks.
+
+### Changed
+
+* **Reading rows allocates a fifth to a quarter less memory, and rows read over HTTP decode a fifth faster.** A column
+  of a Native block is read without an object for each row index, and an array, a tuple and a `List` field are built
+  without a collection in between. Over HTTP a column is read by a reader picked once for its type, where every value
+  was matched against the type, and a whole integer is taken from the stream at once and not byte by byte. The numbers
+  are in [BENCHMARKS.md](BENCHMARKS.md).
+* **An HTTP insert sends the rows from the buffer they were encoded into.** It copied the batch first. With gzip or
+  zstd the rows are compressed from that buffer. The Apache and http4s adapters send it as it is; the sttp adapter and
+  a transport of your own still get a copy from `HttpRequest.body`.
+* Apache HttpClient 5.7.
+
+### Added
+
+* `HttpRequest.length`, the size of the body in bytes.
+
+## 0.2.2
+
+A patch release. Binary compatible with 0.2.0 and 0.2.1, which MiMa checks.
+
+### Changed
+
+* **A batch insert allocates about a third of the memory it did, and takes less time.** A column is written by a
+  writer picked once for its type, where every value was matched against the type. The rows of a column are read
+  without an object for each index, a `List` field is encoded without a builder, and the buffer for the batch is sized
+  from the table's columns before the first row is written. The numbers are in [BENCHMARKS.md](BENCHMARKS.md).
+* A `LowCardinality` column tells `0.0` from `-0.0` when it builds its dictionary. They were written as one value.
+
+## 0.2.1
+
+A patch release. Binary compatible with 0.2.0, which MiMa checks.
+
+### Dependencies
+
+* lz4-java 1.16.0, Apache HttpClient 5.6.6, ZIO 2.1.28, opentelemetry-api 1.69.1, logging4s 7.2.1 and metrics4s 2.1.2.
+  The optional zstd-jni is tested with 1.5.7-29. The build uses sbt 2.1.3.
+
 ## 0.2.0
 
 ### Added

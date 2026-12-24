@@ -6,12 +6,12 @@
 
 | Component | Version |
 | --- | --- |
-| sbt | 2.1.2 |
+| sbt | 2.1.3 |
 | Build JDK | 25 |
 | Scala | 3.9.0 for library modules, 3.10.1 for integration tests |
 | Java | Java 17 class files. `clickhouse4s-rapid` needs JDK 21, because rapid runs on virtual threads, and `clickhouse4s-kyo` needs JDK 25 |
-| Runtimes | cats-effect 3.7.1 with fs2 3.16.0, ZIO 2.1.27, Kyo 1.0.0-RC7, rapid 2.10.0 |
-| HTTP adapters | Apache HttpClient 5.6.4, http4s 0.23.39, sttp 4.1.6 |
+| Runtimes | cats-effect 3.7.1 with fs2 3.16.0, ZIO 2.1.28, Kyo 1.0.0-RC7, rapid 2.10.0 |
+| HTTP adapters | Apache HttpClient 5.7, http4s 0.23.39, sttp 4.1.6 |
 
 [Dependencies.scala](project/Dependencies.scala) has the exact versions. CI runs the tests on JDK 17 and 21 for every
 module that supports them, and the whole build on JDK 25.
@@ -72,6 +72,10 @@ that 0.1.0 published. The breaks below are in source, product shape and behaviou
 
 ## Release history
 
+* `0.2.3` makes reads and HTTP inserts cheaper; binary compatible with 0.2.0, 0.2.1 and 0.2.2. See the
+  [changelog](CHANGELOG.md#023).
+* `0.2.2` makes inserts cheaper; binary compatible with 0.2.0 and 0.2.1. See the [changelog](CHANGELOG.md#022).
+* `0.2.1` updates dependencies; binary compatible with 0.2.0. See the [changelog](CHANGELOG.md#021).
 * `0.2.0` adds multiple hosts, buffered inserts, schema caching, compression, trace context and the
   logging4s, metrics4s and OpenTelemetry modules. See the [changelog](CHANGELOG.md#020).
 * `0.1.0` is the first release.

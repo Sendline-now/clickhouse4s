@@ -2,6 +2,8 @@ package clickhouse4s.codec.rowbinary
 
 import java.io.InputStream
 
+import scala.collection.immutable.ArraySeq
+
 import clickhouse4s.codec.*
 
 final case class RowLimits(maxBytes: Int = 67108864, maxColumns: Int = 4096, maxStringBytes: Int = 8388608, maxElements: Int = 1048576):
@@ -13,8 +15,9 @@ private[clickhouse4s] final class RowBinary(input: InputStream, limits: RowLimit
   if size == 0 then throw CodecError("Empty RowBinary header")
   private val names         = Vector.fill(size)(in.metadata())
   val fields: Vector[Field] = names.map(name => Field(name, DataType.parse(in.metadata())))
+  private val readers       = Array.tabulate(size)(i => reader(fields(i).dataType))
   private val current       = new Array[Any](size)
-  private val columns       = Array.tabulate[Int => Any](size)(i => _ => current(i))
+  private val columns       = Array.tabulate[Column](size)(i => _ => current(i))
   private var remaining     = 0
 
   def hasNext: Boolean = in.hasData
@@ -30,57 +33,112 @@ private[clickhouse4s] final class RowBinary(input: InputStream, limits: RowLimit
     remaining = limits.maxElements
     var i = 0
     while i < size do
-      current(i) = value(fields(i).dataType)
+      current(i) = readers(i).read()
       i += 1
 
-  private def value(t: DataType): Any = t.logical match
-    case DataType.Nullable(inner) => if in.bool() then null else value(inner)
-    case DataType.Array(inner)    =>
-      val count = in.count(remaining)
-      remaining -= count
-      Vector.fill(count)(value(inner))
-    case DataType.Map(k, v)       =>
-      val count = in.count(remaining)
-      remaining -= count
-      Vector.fill(count)(Array[Any](value(k), value(v)))
-    case DataType.Tuple(types)    => Array.tabulate[Any](types.length)(i => value(types(i)))
-    case scalar                   => Scalar.read(in, scalar, limits.maxStringBytes)
+  private def reader(t: DataType): Cell = t.logical match
+    case DataType.Nullable(inner)         =>
+      val present = reader(inner)
+      () => if in.bool() then null else present.read()
+    case DataType.Array(inner)            =>
+      val element = reader(inner)
+      () => several(element)
+    case DataType.Map(k, v)               =>
+      val key   = reader(k)
+      val value = reader(v)
+      val entry = new Cell:
+        def read(): Any = Array[Any](key.read(), value.read())
+      () => several(entry)
+    case DataType.Tuple(types)            =>
+      val members = types.iterator.map(reader).toArray
+      () =>
+        val tuple = new Array[Any](members.length)
+        var i     = 0
+        while i < tuple.length do
+          tuple(i) = members(i).read()
+          i += 1
+        tuple
+    case DataType.String | DataType.JSON  => () => in.payload(limits.maxStringBytes)
+    case DataType.Int64 | DataType.UInt64 => () => in.long()
+    case DataType.Int32                   => () => in.int()
+    case DataType.Float64                 => () => java.lang.Double.longBitsToDouble(in.long())
+    case DataType.Bool                    => () => in.bool()
+    case scalar                           => () => Scalar.read(in, scalar, limits.maxStringBytes)
+
+  private def several(element: Cell): Vector[Any] =
+    val count = in.count(remaining)
+    remaining -= count
+    if count == 0
+    then Vector.empty
+    else
+      val items = new Array[AnyRef](count)
+      var i     = 0
+      while i < count do
+        items(i) = element.read().asInstanceOf[AnyRef]
+        i += 1
+      Vector.from(ArraySeq.unsafeWrapArray(items))
+  end several
+
+private abstract class Cell:
+  def read(): Any
 
 private[clickhouse4s] object RowBinary:
+  private val Small = 32
+
   def write[A](out: BinaryOutput, fields: Vector[Field], encoder: RowEncoder[A], rows: Vector[A]): Unit =
     require(fields.nonEmpty && fields.length == encoder.fields.length)
     out.unsigned(fields.length.toLong)
     fields.foreach(f => out.string(f.name))
     fields.foreach(f => out.string(f.dataType.sql))
-    var index = 0
+    val writers = Array.tabulate(fields.length)(i => writer(fields(i).dataType))
+    var index   = 0
     rows.foreach { row =>
       var i = 0
-      while i < fields.length do
-        try writeValue(out, fields(i).dataType, encoder.field(row, i))
+      while i < writers.length do
+        try writers(i)(out, encoder.field(row, i))
         catch case e: CodecError => throw WriteError.at(fields(i), index, e)
         i += 1
       index += 1
     }
+  end write
 
-  private def writeValue(out: BinaryOutput, t: DataType, value: Any): Unit = t.logical match
+  private def writer(t: DataType): Scalar.Writer = t.logical match
     case DataType.Nullable(inner) =>
-      if value == null then out.byte(1)
-      else
-        out.byte(0)
-        writeValue(out, inner, value)
+      val present = writer(inner)
+      (out, value) =>
+        if value == null then out.byte(1)
+        else
+          out.byte(0)
+          present(out, value)
     case DataType.Array(inner)    =>
-      val values = value.asInstanceOf[Vector[Any]]
-      out.unsigned(values.length.toLong)
-      values.foreach(v => writeValue(out, inner, v))
+      val element = writer(inner)
+      (out, value) =>
+        val values = value.asInstanceOf[Vector[Any]]
+        val length = values.length
+        out.unsigned(length.toLong)
+        if length > Small then values.foreach(v => element(out, v))
+        else
+          var i = 0
+          while i < length do
+            element(out, values(i))
+            i += 1
     case DataType.Map(k, v)       =>
-      val pairs = value.asInstanceOf[Vector[Array[Any]]]
-      out.unsigned(pairs.length.toLong)
-      pairs.foreach { pair =>
-        writeValue(out, k, pair(0))
-        writeValue(out, v, pair(1))
-      }
+      val key   = writer(k)
+      val entry = writer(v)
+      (out, value) =>
+        val pairs = value.asInstanceOf[Vector[Array[Any]]]
+        out.unsigned(pairs.length.toLong)
+        pairs.foreach { pair =>
+          key(out, pair(0))
+          entry(out, pair(1))
+        }
     case DataType.Tuple(types)    =>
-      val elems = value.asInstanceOf[Array[Any]]
-      types.indices.foreach(i => writeValue(out, types(i), elems(i)))
-    case scalar                   => Scalar.write(out, scalar, value)
-  end writeValue
+      val elements = types.iterator.map(writer).toArray
+      (out, value) =>
+        val elems = value.asInstanceOf[Array[Any]]
+        var i     = 0
+        while i < elements.length do
+          elements(i)(out, elems(i))
+          i += 1
+    case scalar                   => Scalar.writer(scalar)
+  end writer

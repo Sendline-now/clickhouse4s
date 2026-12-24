@@ -45,6 +45,35 @@ private[clickhouse4s] object Scalar:
     case _                                      => throw CodecError("Unsupported scalar")
   end read
 
+  type Writer = (BinaryOutput, Any) => Unit
+
+  def writer(t: DataType): Writer = t match
+    case DataType.Int64 | DataType.UInt64 => (out, v) => out.long(present(v).asInstanceOf[Long])
+    case DataType.Int32                   => (out, v) => out.int(present(v).asInstanceOf[Int])
+    case DataType.Float64                 => (out, v) => out.long(java.lang.Double.doubleToRawLongBits(present(v).asInstanceOf[Double]))
+    case DataType.Bool                    => (out, v) => out.byte(if present(v).asInstanceOf[Boolean] then 1 else 0)
+    case DataType.DateTime64(p, _)        => (out, v) => out.long(Numbers.ticks(present(v).asInstanceOf[Instant], p))
+    case DataType.Decimal(p, scale)       => (out, v) => Numbers.write(out, present(v).asInstanceOf[BigDecimal], p, scale)
+    case DataType.String | DataType.JSON  =>
+      (out, v) =>
+        v.asMatchable match
+          case text: String => out.string(text)
+          case bytes: Bytes =>
+            out.unsigned(bytes.length.toLong)
+            out.raw(bytes.data)
+          case null         => throw CodecError("Unexpected null")
+          case _            => throw CodecError("Expected String or Bytes")
+    case DataType.UUID                    =>
+      (out, v) =>
+        val uuid = present(v).asInstanceOf[UUID]
+        out.long(uuid.getMostSignificantBits)
+        out.long(uuid.getLeastSignificantBits)
+    case other                            => (out, v) => write(out, other, v)
+
+  private inline def present(v: Any): Any =
+    if v == null then throw CodecError("Unexpected null")
+    v
+
   def write(out: BinaryOutput, t: DataType, v: Any): Unit =
     if v == null then throw CodecError("Unexpected null")
     t match
