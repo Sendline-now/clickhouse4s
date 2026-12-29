@@ -54,7 +54,7 @@ fs2 bridge and the fs2 backend of sttp:
 libraryDependencies ++= Seq(
   "now.sendline"                  %% "clickhouse4s-sttp"     % "0.2.3",
   "now.sendline"                  %% "clickhouse4s-http-fs2" % "0.2.3",
-  "com.softwaremill.sttp.client4" %% "fs2"                   % "4.1.6",
+  "com.softwaremill.sttp.client4" %% "fs2"                   % "4.2.0",
 )
 ```
 

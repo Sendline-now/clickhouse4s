@@ -2,6 +2,13 @@
 
 [← back to the README](README.md) · [compatibility](COMPATIBILITY.md)
 
+## Unreleased
+
+### Dependencies
+
+* lz4-java 1.17.1, sttp 4.2.0 and cats-effect 3.7.2. The optional zstd-jni is tested with 1.6.0-3. The build uses
+  sbt 2.1.4.
+
 ## 0.2.3
 
 A patch release. Binary compatible with 0.2.0, 0.2.1 and 0.2.2, which MiMa checks.
