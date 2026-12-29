@@ -243,6 +243,7 @@ lazy val it = project
     Test / fork              := true,
     Test / parallelExecution := false,
     Test / envVars ++= sys.env.get("DOCKER_HOST").map("DOCKER_HOST" -> _).toMap,
+    libraryDependencySchemes += Dependencies.zstdScheme,
     libraryDependencies ++= Seq(
       Dependencies.Testing.testcontainers,
       Dependencies.zstd                       % Test,

@@ -6,7 +6,7 @@ object Dependencies {
     val scala3     = "3.9.0"
     val scala3Next = "3.10.1"
 
-    val catsEffect        = "3.7.1"
+    val catsEffect        = "3.7.2"
     val catsEffectTesting = "1.8.0"
     val fs2               = "3.16.0"
 
@@ -17,18 +17,18 @@ object Dependencies {
     val rapid = "2.10.0"
 
     val netty          = "4.2.22.Final"
-    val lz4            = "1.16.0"
+    val lz4            = "1.17.1"
     val clickhouseJava = "0.11.3"
 
     val apacheHttpClient = "5.7"
     val http4s           = "0.23.39"
-    val sttp             = "4.1.6"
+    val sttp             = "4.2.0"
 
     val hikari    = "7.1.0"
     val crobox    = "2.0.2"
     val sprayJson = "1.3.6"
 
-    val zstd          = "1.5.7-29"
+    val zstd          = "1.6.0-3"
     val logging4s     = "7.2.1"
     val metrics4s     = "2.1.2"
     val opentelemetry = "1.69.1"
@@ -67,6 +67,7 @@ object Dependencies {
   }
 
   val zstd          = "com.github.luben" % "zstd-jni"          % Versions.zstd
+  val zstdScheme    = "com.github.luben" % "zstd-jni"          % VersionScheme.Always
   val logging4s     = "now.sendline"    %% "logging4s-core"    % Versions.logging4s
   val metrics4s     = "now.sendline"    %% "metrics4s-core"    % Versions.metrics4s
   val opentelemetry = "io.opentelemetry" % "opentelemetry-api" % Versions.opentelemetry
