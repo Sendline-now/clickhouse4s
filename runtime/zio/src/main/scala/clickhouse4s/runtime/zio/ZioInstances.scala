@@ -1,6 +1,5 @@
 package clickhouse4s.runtime.zio
 
-import clickhouse4s.Streamable
+trait ZioInstances extends bridge4s.ZioStreamsInstances
 
-object ZioInstances:
-  given zioStreamable: [A] => Streamable[ZioStream, A] = Streamable.instance
+object ZioInstances extends ZioInstances

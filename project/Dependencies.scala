@@ -10,6 +10,8 @@ object Dependencies {
     val catsEffectTesting = "1.8.0"
     val fs2               = "3.16.0"
 
+    val bridge4s = "1.0.0"
+
     val zio = "2.1.28"
 
     val kyo = "1.0.0-RC7"
@@ -30,11 +32,19 @@ object Dependencies {
 
     val zstd          = "1.6.0-3"
     val logging4s     = "7.2.1"
-    val metrics4s     = "2.1.2"
+    val metrics4s     = "3.0.0"
     val opentelemetry = "1.69.1"
 
     val scalatest      = "3.2.20"
     val testcontainers = "2.0.5"
+  }
+
+  object Bridge4s {
+    val core       = "now.sendline" %% "bridge4s-core"        % Versions.bridge4s
+    val fs2        = "now.sendline" %% "bridge4s-fs2"         % Versions.bridge4s
+    val zioStreams = "now.sendline" %% "bridge4s-zio-streams" % Versions.bridge4s
+    val kyo        = "now.sendline" %% "bridge4s-kyo"         % Versions.bridge4s
+    val rapid      = "now.sendline" %% "bridge4s-rapid"       % Versions.bridge4s
   }
 
   object Cats {
@@ -43,27 +53,27 @@ object Dependencies {
     val fs2Io             = "co.fs2"        %% "fs2-io"                        % Versions.fs2
     val catsEffectTesting = "org.typelevel" %% "cats-effect-testing-scalatest" % Versions.catsEffectTesting % Test
 
-    val all: Seq[ModuleID] = Seq(catsEffect, fs2Core, catsEffectTesting)
+    val all: Seq[ModuleID] = Seq(Bridge4s.fs2, catsEffect, fs2Core, catsEffectTesting)
   }
 
   object Zio {
     val zio        = "dev.zio" %% "zio"         % Versions.zio
     val zioStreams = "dev.zio" %% "zio-streams" % Versions.zio
 
-    val all: Seq[ModuleID] = Seq(zio, zioStreams)
+    val all: Seq[ModuleID] = Seq(Bridge4s.zioStreams, zio, zioStreams)
   }
 
   object Kyo {
     val kyoCore = ("io.getkyo" %% "kyo-core" % Versions.kyo).excludeAll(ExclusionRule("org.openjdk.jmh"))
 
-    val all: Seq[ModuleID] = Seq(kyoCore)
+    val all: Seq[ModuleID] = Seq(Bridge4s.kyo, kyoCore)
   }
 
   object Rapid {
     val rapidCore = "com.outr" %% "rapid-core" % Versions.rapid
     val rapidTest = "com.outr" %% "rapid-test" % Versions.rapid % Test
 
-    val all: Seq[ModuleID] = Seq(rapidCore, rapidTest)
+    val all: Seq[ModuleID] = Seq(Bridge4s.rapid, rapidCore, rapidTest)
   }
 
   val zstd          = "com.github.luben" % "zstd-jni"          % Versions.zstd

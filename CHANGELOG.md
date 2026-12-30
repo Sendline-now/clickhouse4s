@@ -2,12 +2,19 @@
 
 [← back to the README](README.md) · [compatibility](COMPATIBILITY.md)
 
-## Unreleased
+## 1.0.0
+
+The first stable release. Breaks now wait for the next major version. Not binary compatible with `0.2.x`: recompile. See
+[Upgrading from 0.2.x to 1.0.0](COMPATIBILITY.md#upgrading-from-02x-to-100).
+
+### Changed
+
+* The effects and streams of all runtimes come from [bridge4s](https://github.com/Sendline-now/bridge4s) `1.0.0`.
 
 ### Dependencies
 
-* lz4-java 1.17.1, sttp 4.2.0 and cats-effect 3.7.2. The optional zstd-jni is tested with 1.6.0-3. The build uses
-  sbt 2.1.4.
+* lz4-java 1.17.1, sttp 4.2.0, cats-effect 3.7.2 and bridge4s 1.0.0. The optional zstd-jni is tested with 1.6.0-3. The
+  build uses sbt 2.1.4.
 
 ## 0.2.3
 

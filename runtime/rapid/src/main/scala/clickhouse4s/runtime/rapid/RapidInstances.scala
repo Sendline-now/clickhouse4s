@@ -1,6 +1,5 @@
 package clickhouse4s.runtime.rapid
 
-import clickhouse4s.Streamable
+trait RapidInstances extends bridge4s.RapidInstances
 
-object RapidInstances:
-  given rapidStreamable: [A] => Streamable[RapidStream, A] = Streamable.instance
+object RapidInstances extends RapidInstances

@@ -1,6 +1,4 @@
 package clickhouse4s.runtime.kyo
 
-import kyo.*
-
-type KIO[A]     = A < (Async & Abort[Throwable])
-type KStream[A] = Stream[A, Scope & Async & Abort[Throwable]]
+type KIO[A]     = bridge4s.KIO[A]
+type KStream[A] = bridge4s.KStream[A]

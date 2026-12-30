@@ -41,19 +41,6 @@ private[clickhouse4s] trait Cursor[A]:
   def next(): A
   def takeChunk(limit: Int): Vector[A]
 
-@scala.annotation.implicitNotFound("Import the stream evidence for your runtime, e.g. clickhouse4s.runtime.cats.CatsInstances.given")
-trait Streamable[S[*], A]
-
-object Streamable:
-  private[clickhouse4s] def instance[S[*], A]: Streamable[S, A] = new Streamable[S, A] {}
-
-private[clickhouse4s] trait Runtime[F[*], S[*]]:
-  def delay[A](body: => A): F[A]
-  def blocking[A](body: => A): F[A]
-  def scoped[A](pool: ConnectionPool)(body: Session => A): F[A]
-  def ingest[A](source: S[A], writer: => BatchWriter[A])(using Streamable[S, A]): F[IngestSummary]
-  def stream[A](pool: ConnectionPool)(body: Session => Cursor[A])(using Streamable[S, A]): S[A]
-
 private[clickhouse4s] object Cursor:
   def chunk[A](cursor: Cursor[A]): Option[Vector[A]] =
     if cursor.hasNext then Some(cursor.takeChunk(512)) else None
