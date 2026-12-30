@@ -2,7 +2,7 @@
 
 [← back to the README](../README.md) · [all guides](README.md)
 
-The four examples below read the same numbers using a shared backend definition and SQL statement.
+The examples below read the same numbers using a shared backend definition and SQL statement.
 Use one runtime section at a time, with these definitions in scope.
 
 ```scala
@@ -81,6 +81,23 @@ val result: Task[List[UInt64]] =
 
 Return a task from the callback. Use `streamAtMost(n)` when you want to stop without requesting row
 `n + 1` from the source.
+
+## ox
+
+```scala
+import ox.supervised
+
+import clickhouse4s.runtime.ox.ClickHouseClientResource
+import clickhouse4s.runtime.ox.OxInstances.given
+
+val result: List[UInt64] = supervised {
+  val client = ClickHouseClientResource.fromBackend(backend)
+  client.query[UInt64](query).stream.runToList()
+}
+```
+
+A call returns its result inside the `supervised` scope, and the client closes with it. Each run of the `Flow` runs the
+query again. Under `-Wvalue-discard` drop a result with `val _ =`: the usual `: Unit` does not silence the compiler here.
 
 ## Shared application code
 

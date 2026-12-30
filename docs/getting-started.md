@@ -12,15 +12,15 @@ Add one transport and one runtime:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "clickhouse4s-native" % "1.0.0",
-  "now.sendline" %% "clickhouse4s-cats"   % "1.0.0",
+  "now.sendline" %% "clickhouse4s-native" % "1.1.0",
+  "now.sendline" %% "clickhouse4s-cats"   % "1.1.0",
 )
 ```
 
 Both bring in `clickhouse4s-core` and `clickhouse4s-codec`. See [Modules](../README.md#modules) for the others.
 
 * **Scala 3.9 or newer.**
-* **JDK 17 or newer.** `clickhouse4s-rapid` needs JDK 21 and `clickhouse4s-kyo` needs JDK 25.
+* **JDK 17 or newer.** `clickhouse4s-rapid` and `clickhouse4s-ox` need JDK 21, `clickhouse4s-kyo` needs JDK 25.
 * **ClickHouse 25.12 or newer** over HTTP. Native TCP is tested on 26.3 and 26.8.
 
 ## The quick start, line by line

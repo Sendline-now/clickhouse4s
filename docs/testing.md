@@ -14,7 +14,7 @@ sbt "testFull; examples/compile"
 
 ## Test a transport
 
-Add `"now.sendline" %% "clickhouse4s-http-testkit" % "1.0.0" % Test` to your dependencies. The shared HTTP script exercises encoding,
+Add `"now.sendline" %% "clickhouse4s-http-testkit" % "1.1.0" % Test` to your dependencies. The shared HTTP script exercises encoding,
 redirects, delayed headers, stalled reads, a late failure inside a successful response, metadata,
 commands, batch writes, refusal before connect and broken acknowledgements. Here is the
 Apache adapter check.
@@ -48,7 +48,7 @@ sbt "it/testOnly *NativeItSpec -- -Dport26.8=19208 -Dport26.3=19203 -DhttpPort26
 ```
 
 [NativeItSpec](../it/src/test/scala/clickhouse4s/it/NativeItSpec.scala) creates and drops randomly named
-tables in `default`. It exercises Native TCP and each HTTP adapter with all four runtimes.
+tables in `default`. It exercises Native TCP and each HTTP adapter with every runtime.
 Additional ScalaTest options enable checks against externally managed servers.
 
 | Option | Check |

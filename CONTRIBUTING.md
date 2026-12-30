@@ -36,7 +36,7 @@ uses Docker or two local test servers. Run it for changes that affect the wire f
 | Column blocks and row bytes | [codec/native](codec/native), [codec/rowbinary](codec/rowbinary) | `codecNative/testFull`, `codecRowBinary/testFull` |
 | TCP, TLS and pooling | [backend/native](backend/native) | `native/testFull` |
 | HTTP and adapters | [backend/http](backend/http) | `http/testFull` and each adapter's suite |
-| Effect and stream lifetimes | [runtime](runtime) | `cats/testFull`, `zio/testFull`, `kyo/testFull`, `rapid/testFull` |
+| Effect and stream lifetimes | [runtime](runtime) | `cats/testFull`, `zio/testFull`, `kyo/testFull`, `rapid/testFull`, `ox/testFull` |
 | Shared protocol checks | [testkit](testkit) and [testkit/http](testkit/http) | [Testing](docs/testing.md) |
 | Examples and live servers | [examples](examples), [it](it) | `examples/compile`, `it/test` |
 | Time and allocation | [benchmarks](benchmarks), the competitors in [benchmarks/client](benchmarks/client) | [Benchmarks](BENCHMARKS.md) |
@@ -70,7 +70,7 @@ The artifact is `clickhouse4s-` and the name in the second column.
 | `codecNative`, `codecRowBinary` | `codec-native`, `codec-rowbinary` | `codec/native`, `codec/rowbinary` |
 | `native` | `native` | `backend/native` |
 | `http`, `httpApache`, `httpFs2`, `http4s`, `sttp` | `http`, `http-apache`, `http-fs2`, `http4s`, `sttp` | `backend/http` |
-| `cats`, `zio`, `kyo`, `rapid` | the same | `runtime` |
+| `cats`, `zio`, `kyo`, `rapid`, `ox` | the same | `runtime` |
 | `logging4s`, `metrics4s`, `opentelemetry` | the same | `integrations` |
 | `testkit`, `httpTestkit` | `testkit`, `http-testkit` | `testkit`, `testkit/http` |
 
