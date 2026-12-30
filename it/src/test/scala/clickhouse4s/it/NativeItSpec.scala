@@ -188,6 +188,23 @@ final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
           .sync()
       }
 
+      def oxRun = IO.blocking {
+        import scala.util.Try
+        import ox.{flow, supervised}
+        import clickhouse4s.runtime.ox.OxInstances.given
+
+        supervised {
+          val client  = clickhouse4s.runtime.ox.ClickHouseClientResource.fromBackend(backend)
+          val _       = client.insertInto(table).stream(flow.Flow.fromIterable(rows), BatchSize(1))
+          val result  = client.query[Entry](select).stream.runToList()
+          val late    = Try(client.query[Long](lateQuery).stream.map(observe).runDrain())
+          val failure = Try(client.query[UInt8](invalid).one)
+          checkLate(late.failed.get)
+          checkFailure(failure.failed.get)
+          result.toVector
+        }
+      }
+
       def kyoRun = IO.blocking {
         import kyo.{Abort, AllowUnsafe, Duration, KyoApp, Result, Scope, Sync}
         given AllowUnsafe                                        = AllowUnsafe.embrace.danger
@@ -229,7 +246,9 @@ final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAnd
               fromRapid <- rapidRun
               _         <- truncate
               fromKyo   <- kyoRun
-            yield List(fromCats, fromZio, fromRapid, fromKyo) shouldBe List.fill(4)(rows)
+              _         <- truncate
+              fromOx    <- oxRun
+            yield List(fromCats, fromZio, fromRapid, fromKyo, fromOx) shouldBe List.fill(5)(rows)
           }
           .guarantee(client.execute(sql"DROP TABLE $table").void)
       }

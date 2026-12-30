@@ -32,7 +32,7 @@ Start with [Getting started](getting-started.md). The other guides can be read i
 
 | Guide | Read it when you want to |
 | --- | --- |
-| [Runtimes](runtimes.md) | run the same query on cats-effect, ZIO, Kyo and rapid |
+| [Runtimes](runtimes.md) | run the same query on cats-effect, ZIO, Kyo, rapid and ox |
 | [Observation](observing.md) | record durations, row counts and outcomes |
 | [Errors](errors.md) | interpret failures and decide what is safe to log |
 

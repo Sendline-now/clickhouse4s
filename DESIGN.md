@@ -35,7 +35,7 @@ calls, so every execution binds the decoder to the returned names and types.
 
 `ClickHouseClient[F, S]` exposes effects for single results and the application's stream type for reads.
 The runtime adapter brackets a session and turns cursor pulls into stream elements. Transport modules
-can therefore share protocol handling across all four runtimes. An early stop releases the lease.
+can therefore share protocol handling across all runtimes. An early stop releases the lease.
 Native sends Cancel on early exit and reuses the connection after a bounded drain reaches a terminal packet.
 
 ## Why writes have outcomes

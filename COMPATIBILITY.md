@@ -9,8 +9,8 @@
 | sbt | 2.1.4 |
 | Build JDK | 25 |
 | Scala | 3.9.0 for library modules, 3.10.1 for integration tests |
-| Java | Java 17 class files. `clickhouse4s-rapid` needs JDK 21, because rapid runs on virtual threads, and `clickhouse4s-kyo` needs JDK 25 |
-| Runtimes | cats-effect 3.7.2 with fs2 3.16.0, ZIO 2.1.28, Kyo 1.0.0-RC7, rapid 2.10.0 |
+| Java | Java 17 class files. `clickhouse4s-rapid` and `clickhouse4s-ox` need JDK 21, because both run on virtual threads, and `clickhouse4s-kyo` needs JDK 25 |
+| Runtimes | cats-effect 3.7.2 with fs2 3.16.0, ZIO 2.1.28, Kyo 1.0.0-RC7, rapid 2.10.0, ox 1.1.3 |
 | HTTP adapters | Apache HttpClient 5.7, http4s 0.23.39, sttp 4.2.0 |
 
 [Dependencies.scala](project/Dependencies.scala) has the exact versions. CI runs the tests on JDK 17 and 21 for every
@@ -24,7 +24,7 @@ module that supports them, and the whole build on JDK 25.
 | 26.8.79.8 | Passed | Passed | Passed | Passed |
 
 Each cell covers a batch insert, streamed read, server error and a failure after partial results on
-all four runtimes over plaintext loopback. The late-failure check requires a nonempty prefix followed
+every runtime over plaintext loopback. The late-failure check requires a nonempty prefix followed
 by error 395. The http4s and sttp fixtures use a Cats Effect dispatcher for transport even when the
 application uses a different runtime. Additional Cats Effect tests cover a readonly account, binary strings,
 large parameters, delayed headers, late stream errors and streams of ten million rows per transport.

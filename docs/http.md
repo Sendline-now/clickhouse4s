@@ -52,8 +52,8 @@ fs2 bridge and the fs2 backend of sttp:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline"                  %% "clickhouse4s-sttp"     % "1.0.0",
-  "now.sendline"                  %% "clickhouse4s-http-fs2" % "1.0.0",
+  "now.sendline"                  %% "clickhouse4s-sttp"     % "1.1.0",
+  "now.sendline"                  %% "clickhouse4s-http-fs2" % "1.1.0",
   "com.softwaremill.sttp.client4" %% "fs2"                   % "4.2.0",
 )
 ```
@@ -75,7 +75,7 @@ val sttpHealth = Dispatcher.parallel[IO].use { dispatcher =>
 ```
 
 The supplied http4s and sttp/fs2 integrations need Cats Effect and a live dispatcher even with ZIO,
-Kyo or rapid as the application runtime. Apache has no such dependency.
+Kyo, rapid or ox as the application runtime. Apache has no such dependency.
 
 ## Settings and limits
 

@@ -2,6 +2,15 @@
 
 [← back to the README](README.md) · [compatibility](COMPATIBILITY.md)
 
+## 1.1.0
+
+Binary compatible with `1.0.0`.
+
+### Added
+
+* **`clickhouse4s-ox`, a fifth runtime.** On [ox](https://ox.softwaremill.com) a query inside a `supervised` scope returns
+  its rows, and `stream` is an `ox.flow.Flow`. Needs JDK 21. See [Runtimes](docs/runtimes.md#ox).
+
 ## 1.0.0
 
 The first stable release. Breaks now wait for the next major version. Not binary compatible with `0.2.x`: recompile. See

@@ -8,7 +8,7 @@
 # clickhouse4s
 
 A `ClickHouse` client for `Scala 3`. Write ClickHouse SQL, bind Scala values and stream rows into case classes with
-`cats-effect`, `ZIO`, `Kyo` or `rapid`.
+`cats-effect`, `ZIO`, `Kyo`, `rapid` or `ox`.
 
 [![CI](https://github.com/sendline-now/clickhouse4s/actions/workflows/ci.yml/badge.svg)](https://github.com/sendline-now/clickhouse4s/actions/workflows/ci.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/now.sendline/clickhouse4s-core_3?color=blue)](https://central.sonatype.com/search?q=g:now.sendline%20clickhouse4s)
@@ -41,8 +41,8 @@ Add one transport and one runtime. This example uses Native TCP and `cats-effect
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline" %% "clickhouse4s-native" % "1.0.0", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
-  "now.sendline" %% "clickhouse4s-cats"   % "1.0.0", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid
+  "now.sendline" %% "clickhouse4s-native" % "1.1.0", // or clickhouse4s-http-apache, clickhouse4s-http4s, clickhouse4s-sttp
+  "now.sendline" %% "clickhouse4s-cats"   % "1.1.0", // or clickhouse4s-zio, clickhouse4s-kyo, clickhouse4s-rapid, clickhouse4s-ox
 )
 ```
 
@@ -84,7 +84,7 @@ object Main extends IOApp.Simple:
 It prints `0` through `4`, one number per line. For a remote server, `NativeSettings("db.example.org")`
 uses verified TLS on port 9440.
 
-`clickhouse4s` needs Scala 3.9 or newer and JDK 17 or newer (JDK 21 for `clickhouse4s-rapid`, JDK 25 for
+`clickhouse4s` needs Scala 3.9 or newer and JDK 17 or newer (JDK 21 for `clickhouse4s-rapid` and `clickhouse4s-ox`, JDK 25 for
 `clickhouse4s-kyo`). [Getting started](docs/getting-started.md) walks through the program.
 
 ## A short tour
@@ -139,6 +139,7 @@ combines a write with an aggregate query.
 | `clickhouse4s-zio` | `zio.Task` | `zio.stream.ZStream` | `clickhouse4s.runtime.zio.ZioInstances.given` |
 | `clickhouse4s-kyo` | `A < (Async & Abort[Throwable])` | `kyo.Stream` | `clickhouse4s.runtime.kyo.KyoInstances.given` |
 | `clickhouse4s-rapid` | `rapid.Task` | `rapid.Stream` | `clickhouse4s.runtime.rapid.RapidInstances.given` |
+| `clickhouse4s-ox` | `Direct[A]`, which is `Ox ?=> A` | `ox.flow.Flow` | `clickhouse4s.runtime.ox.OxInstances.given` |
 
 To change runtime, swap the module and the import. The queries stay the same. Acquiring the client follows each
 runtime's own resource idiom. See [Runtimes](docs/runtimes.md).
@@ -170,7 +171,7 @@ Use one backend or [group equivalent replicas](docs/connecting.md#multiple-hosts
 | [Inserts](docs/inserts.md) | write batches, prepare a writer and reconcile a failed insert |
 | [Row codecs](docs/codecs.md) | map ClickHouse types, derive codecs and rename fields |
 | [Testing](docs/testing.md) | exercise failures locally and run against real servers |
-| [Runtimes](docs/runtimes.md) | run the same query on cats-effect, ZIO, Kyo and rapid |
+| [Runtimes](docs/runtimes.md) | run the same query on cats-effect, ZIO, Kyo, rapid and ox |
 | [Observation](docs/observing.md) | record timings and outcomes |
 | [Errors](docs/errors.md) | interpret failures and decide what is safe to log |
 
@@ -179,7 +180,7 @@ Use one backend or [group equivalent replicas](docs/connecting.md#multiple-hosts
 Published for `Scala 3.9 LTS` under `now.sendline`:
 
 ```scala
-"now.sendline" %% "clickhouse4s-<module>" % "1.0.0"
+"now.sendline" %% "clickhouse4s-<module>" % "1.1.0"
 ```
 
 | | Module | What it gives you |
@@ -191,14 +192,14 @@ Published for `Scala 3.9 LTS` under `now.sendline`:
 | | `clickhouse4s-http` | the HTTP protocol and the interface for an adapter of your own |
 | | `clickhouse4s-http-apache`, `clickhouse4s-http4s`, `clickhouse4s-sttp` | the adapters |
 | | `clickhouse4s-http-fs2` | the fs2 response bridge for http4s and sttp |
-| runtime | `clickhouse4s-cats`, `clickhouse4s-zio`, `clickhouse4s-kyo`, `clickhouse4s-rapid` | `ClickHouseClientResource` and the stream instances |
+| runtime | `clickhouse4s-cats`, `clickhouse4s-zio`, `clickhouse4s-kyo`, `clickhouse4s-rapid`, `clickhouse4s-ox` | `ClickHouseClientResource` and the stream instances |
 | integrations | `clickhouse4s-logging4s`, `clickhouse4s-metrics4s`, `clickhouse4s-opentelemetry` | [observers and trace propagation](docs/observing.md) |
 | testkit | `clickhouse4s-testkit` | a scripted Native server and runtime checks |
 | | `clickhouse4s-http-testkit` | the contract checks for an HTTP adapter |
 
 ```mermaid
 flowchart LR
-    app[Application] --> runtime[cats / zio / kyo / rapid] --> core
+    app[Application] --> runtime[cats / zio / kyo / rapid / ox] --> core
     app --> native --> core
     app --> adapter[Apache / http4s / sttp] --> http --> core
     native --> codecNative --> codec
@@ -208,8 +209,8 @@ flowchart LR
 
 ## Compatibility
 
-Published class files target Java 17, so every module runs on JDK 17 or newer, with two exceptions:
-`clickhouse4s-rapid` needs JDK 21, because rapid runs on virtual threads, and `clickhouse4s-kyo` needs JDK 25, because
+Published class files target Java 17, so every module runs on JDK 17 or newer, with these exceptions:
+`clickhouse4s-rapid` and `clickhouse4s-ox` need JDK 21, because both run on virtual threads, and `clickhouse4s-kyo` needs JDK 25, because
 Kyo ships Java 25 class files. Building the repository needs JDK 25.
 
 The integration tests run on ClickHouse 26.3 and 26.8. Binary compatibility is checked by
@@ -250,7 +251,7 @@ can leave an insert outcome unknown. [Roadmap](ROADMAP.md) lists the gaps.
   [Coming from JDBC and Doobie](docs/coming-from-jdbc.md).
 * **[Crobox clickhouse-scala-client](https://github.com/crobox/clickhouse-scala-client)** is built on Pekko HTTP and
   has cluster balancing, host health checks, retries and a SQL DSL. If you run Pekko and need several hosts, choose it.
-* **`clickhouse4s`** gives you Native TCP, derived rows checked against the result header, a choice of four runtimes
+* **`clickhouse4s`** gives you Native TCP, derived rows checked against the result header, a choice of five runtimes
   and an honest answer about what a failed insert may have written. Direct writes make one attempt. [Buffered writes](docs/inserts.md#buffer-events) have an explicit retry policy.
 
 ## Adopters
