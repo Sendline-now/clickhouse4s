@@ -29,6 +29,7 @@ object Dependencies {
     val hikari    = "7.1.0"
     val crobox    = "2.0.2"
     val sprayJson = "1.3.6"
+    val doobie    = "1.0.0-RC14"
 
     val zstd          = "1.6.0-3"
     val logging4s     = "7.2.1"
@@ -131,7 +132,9 @@ object Dependencies {
     val crobox          = "com.crobox.clickhouse" %% "client"          % Versions.crobox
     val sprayJson       = "io.spray"              %% "spray-json"      % Versions.sprayJson
 
-    val clients: Seq[ModuleID] = Seq(referenceClient, jdbc, hikari, crobox, sprayJson)
+    val doobieHikari = "org.typelevel" %% "doobie-hikari" % Versions.doobie % Test
+
+    val clients: Seq[ModuleID] = Seq(referenceClient, jdbc, hikari, crobox, sprayJson, doobieHikari)
   }
 
   object Testing {
