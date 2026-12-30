@@ -40,13 +40,16 @@ the type mappings and [Roadmap](ROADMAP.md) for unsupported features.
 ## What the artifacts promise
 
 * `versionScheme := "semver-spec"` describes the contract of published artifacts.
-* Binary compatibility is checked by [MiMa](https://github.com/lightbend/mima) on every CI build. `0.1.0` is the first
-  baseline.
-* While the library is on `0.x`, a minor release may break binary or source compatibility. Every break is listed here
-  with a migration section.
+* Binary compatibility is checked by [MiMa](https://github.com/lightbend/mima) on every CI build. `1.0.0` is the
+  baseline. A break waits for the next major release.
 * `clickhouse4s-kyo` sits outside that promise while Kyo is on a release candidate (`1.0.0-RC7`).
 * A project on Scala 3.9 or newer can use the library. One on Scala 3.3 LTS cannot, because TASTy is not forward
   compatible.
+
+## Upgrading from 0.2.x to 1.0.0
+
+Recompile. Code that calls the client needs no edit, and the imports of the instances are the same. The effects and streams
+come from the new dependency [bridge4s](https://github.com/Sendline-now/bridge4s), and `clickhouse4s.Streamable` is the one of bridge4s.
 
 ## Migrating from 0.1.0 to 0.2.0
 
@@ -72,6 +75,7 @@ that 0.1.0 published. The breaks below are in source, product shape and behaviou
 
 ## Release history
 
+* `1.0.0` is the first stable release; the runtimes come from bridge4s. See the [changelog](CHANGELOG.md#100).
 * `0.2.3` makes reads and HTTP inserts cheaper; binary compatible with 0.2.0, 0.2.1 and 0.2.2. See the
   [changelog](CHANGELOG.md#023).
 * `0.2.2` makes inserts cheaper; binary compatible with 0.2.0 and 0.2.1. See the [changelog](CHANGELOG.md#022).

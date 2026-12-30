@@ -1,7 +1,7 @@
 import Dependencies.Versions
 import com.typesafe.tools.mima.plugin.MimaKeys.mimaPreviousArtifacts
 
-lazy val binaryCompatibleWith = Set("0.1.0", "0.2.0", "0.2.1", "0.2.2")
+lazy val binaryCompatibleWith = Set.empty[String]
 
 lazy val sourceLevel = settingKey[String]("Scala source level")
 
@@ -18,7 +18,7 @@ lazy val commonSettings = Seq(
   organizationHomepage     := Some(uri("https://oss.sendline.now/")),
   homepage                 := Some(uri("https://oss.sendline.now/clickhouse4s/")),
   description              := "Scala 3 client for ClickHouse over Native TCP and HTTP",
-  version                  := "0.2.3",
+  version                  := "1.0.0",
   versionScheme            := Some("semver-spec"),
   scalaVersion             := Versions.scala3,
   sourceLevel              := "3.9",
@@ -92,7 +92,7 @@ lazy val codecRowBinary = project
 lazy val core = project
   .in(file("core"))
   .settings(commonSettings)
-  .settings(name := "clickhouse4s-core")
+  .settings(name := "clickhouse4s-core", libraryDependencies += Dependencies.Bridge4s.core)
   .dependsOn(codec)
 
 lazy val testkit = project

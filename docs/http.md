@@ -52,8 +52,8 @@ fs2 bridge and the fs2 backend of sttp:
 
 ```scala
 libraryDependencies ++= Seq(
-  "now.sendline"                  %% "clickhouse4s-sttp"     % "0.2.3",
-  "now.sendline"                  %% "clickhouse4s-http-fs2" % "0.2.3",
+  "now.sendline"                  %% "clickhouse4s-sttp"     % "1.0.0",
+  "now.sendline"                  %% "clickhouse4s-http-fs2" % "1.0.0",
   "com.softwaremill.sttp.client4" %% "fs2"                   % "4.2.0",
 )
 ```

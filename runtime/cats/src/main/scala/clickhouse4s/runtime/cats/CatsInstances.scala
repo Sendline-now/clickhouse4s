@@ -1,6 +1,5 @@
 package clickhouse4s.runtime.cats
 
-import clickhouse4s.Streamable
+trait CatsInstances extends bridge4s.Fs2Instances
 
-object CatsInstances:
-  given catsStreamable: [F[*], A] => Streamable[CatsStream[F], A] = Streamable.instance
+object CatsInstances extends CatsInstances
