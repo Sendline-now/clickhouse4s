@@ -9,6 +9,7 @@ Start with [Getting started](getting-started.md). The other guides can be read i
 | Guide | Read it when you want to |
 | --- | --- |
 | [Getting started](getting-started.md) | install the library, walk through the quick start and choose modules |
+| [Coming from JDBC and Doobie](coming-from-jdbc.md) | move a service query by query, with both libraries running |
 | [Connecting](connecting.md) | configure Native TCP, TLS, credentials, health checks and timeouts |
 | [HTTP adapters](http.md) | choose Apache, http4s or sttp and manage borrowed clients |
 

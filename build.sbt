@@ -229,7 +229,10 @@ lazy val clientBenchmarks = project
   .settings(unpublished)
   .settings(
     Jmh / dependencyClasspath += Attributed.blank((Compile / packageBin).value),
-    libraryDependencies ++= Dependencies.Benchmarks.clients,
+    Test / fork              := true,
+    Test / baseDirectory     := (ThisBuild / baseDirectory).value,
+    Test / parallelExecution := false,
+    libraryDependencies ++= Dependencies.Benchmarks.clients :+ Dependencies.Testing.testcontainers,
   )
   .dependsOn(benchmarks, native, httpApache, cats, zio, kyo, rapid)
 

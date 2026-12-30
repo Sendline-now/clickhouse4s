@@ -162,6 +162,7 @@ Use one backend or [group equivalent replicas](docs/connecting.md#multiple-hosts
 | Guide | Read it when you want to |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | install the library, walk through the quick start and choose modules |
+| [Coming from JDBC and Doobie](docs/coming-from-jdbc.md) | move a service query by query, with both libraries running |
 | [Connecting](docs/connecting.md) | configure Native TCP, TLS, credentials, health checks and timeouts |
 | [HTTP adapters](docs/http.md) | choose Apache, http4s or sttp and manage borrowed clients |
 | [SQL and parameters](docs/sql.md) | bind values, select typed columns and combine predicates |
@@ -245,7 +246,8 @@ can leave an insert outcome unknown. [Roadmap](ROADMAP.md) lists the gaps.
   the first rows, and rows arrive as Java readers. Use it from Java or when you need a feature missing here.
 * **[ClickHouse JDBC](https://clickhouse.com/docs/integrations/language-clients/java/jdbc)**, also under
   [Doobie](https://typelevel.org/doobie/), fits an application that already speaks JDBC. JDBC has no place for a
-  query ID, a batch receipt or the outcome of a failed insert.
+  query ID, a batch receipt or the outcome of a failed insert. To move from it, read
+  [Coming from JDBC and Doobie](docs/coming-from-jdbc.md).
 * **[Crobox clickhouse-scala-client](https://github.com/crobox/clickhouse-scala-client)** is built on Pekko HTTP and
   has cluster balancing, host health checks, retries and a SQL DSL. If you run Pekko and need several hosts, choose it.
 * **`clickhouse4s`** gives you Native TCP, derived rows checked against the result header, a choice of four runtimes

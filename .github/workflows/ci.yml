@@ -45,13 +45,13 @@ jobs:
         run: sbt "scalafmtCheckAll; scalafmtSbtCheck; it/scalafmtCheckAll; benchmarks/scalafmtCheckAll; clientBenchmarks/scalafmtCheckAll"
 
       - name: Compile
-        run: sbt "Test/compile; it/Test/compile; benchmarks/compile; clientBenchmarks/compile"
+        run: sbt "Test/compile; it/Test/compile; benchmarks/compile; clientBenchmarks/Test/compile"
 
       - name: Test
         run: sbt "testOnly *"
 
       - name: Integration tests on the next Scala release
-        run: sbt "it/testOnly *"
+        run: sbt "it/testOnly *; clientBenchmarks/testOnly *"
 
       - name: Binary compatibility
         run: sbt mimaReportBinaryIssues
