@@ -16,7 +16,7 @@ on port 8123, and Native TCP uses port 9000, or 9440 with TLS.
 }
 ```
 
-This page was checked against `com.clickhouse:clickhouse-jdbc` 0.11.3 and `org.typelevel::doobie-hikari` 1.0.0-RC14, on
+This page was checked against `com.clickhouse:clickhouse-jdbc` 0.11.3 and `org.typelevel::doobie-hikari` 1.0.0, on
 ClickHouse 26.3. Older Doobie releases have the group `org.tpolecat` and the package `doobie`.
 
 * [Side by side](#side-by-side)

@@ -32,7 +32,7 @@ import scala.jdk.CollectionConverters.given
 
 object ComingFromJdbcItSpec:
 
-  final class Server extends GenericContainer[Server](DockerImageName.parse("clickhouse/clickhouse-server:26.3.86.10"))
+  final class Server extends GenericContainer[Server](DockerImageName.parse("clickhouse/clickhouse-server:26.3.90.4"))
 
   type Client = ClickHouseClient[IO, CatsStream[IO]]
 
