@@ -12,7 +12,7 @@ object Dependencies {
 
     val bridge4s = "1.0.1"
 
-    val zio = "2.1.28"
+    val zio = "2.2.0"
 
     val kyo = "1.0.0-RC7"
 
@@ -31,11 +31,11 @@ object Dependencies {
     val hikari    = "7.1.0"
     val crobox    = "2.0.2"
     val sprayJson = "1.3.6"
-    val doobie    = "1.0.0-RC14"
+    val doobie    = "1.0.0"
 
     val zstd          = "1.6.0-3"
-    val logging4s     = "7.2.1"
-    val metrics4s     = "3.0.0"
+    val logging4s     = "7.3.0"
+    val metrics4s     = "3.1.0"
     val opentelemetry = "1.69.1"
 
     val scalatest      = "3.2.20"

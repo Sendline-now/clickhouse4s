@@ -79,7 +79,7 @@ private final class Server(tag: String) extends GenericContainer[Server](DockerI
 
 final class NativeItSpec extends AsyncWordSpec, AsyncIOSpec, Matchers, BeforeAndAfterAllConfigMap:
   private var configMap     = ConfigMap.empty
-  private val versions      = List("26.3" -> "26.3.86.10", "26.8" -> "26.8.79.8")
+  private val versions      = List("26.3" -> "26.3.90.4", "26.8" -> "26.8.83.3")
   private var servers       = List.empty[Server]
   private var httpEndpoints = Map.empty[String, HttpSettings]
   private var endpoints     = Map.empty[String, NativeSettings]

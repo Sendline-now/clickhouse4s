@@ -2,6 +2,12 @@
 
 [← back to the README](README.md) · [compatibility](COMPATIBILITY.md)
 
+## Unreleased
+
+### Changed
+
+* ZIO 2.2.0, logging4s 7.3.0 and metrics4s 3.1.0.
+
 ## 1.1.0
 
 Binary compatible with `1.0.0`.
